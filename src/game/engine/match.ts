@@ -52,7 +52,7 @@ export class MatchClock {
 
   countdownLabel(): string {
     if (this.phase === 'countdown') return this.phaseTime > 2 ? '3' : this.phaseTime > 1 ? '2' : '1';
-    return this.phase === 'live' && this.round === 1 && this.phaseTime < 0.55 ? 'LIQUIDATE!' : '';
+    return this.phase === 'live' && this.round === 1 && this.phaseTime < 0.55 ? 'GO!' : '';
   }
 
   tick(dt: number, waveCleared: boolean, playerAlive: boolean): MatchTickEvent {

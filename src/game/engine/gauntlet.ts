@@ -2,7 +2,7 @@ import { MAX_ACTIVE_HOSTILES } from '../constants.ts';
 import { Bot, type EnemyRef } from '../entities/bots.ts';
 import type { Player } from '../entities/player.ts';
 import { ENEMY_SPAWNS } from '../maps/map.ts';
-import type { Brush, EnemyKind, Waypoint, WeaponId } from '../types.ts';
+import { ENEMY_KINDS, type Brush, type EnemyKind, type Waypoint, type WeaponId } from '../types.ts';
 
 export interface WeaponUnlock {
   afterWave: number;
@@ -44,10 +44,10 @@ export function waveHp(round: number): number {
 }
 
 export function enemyAt(round: number, index: number): EnemyKind {
-  if (round % 5 === 0 && index === 0) return 'maker';
+  if (round % 5 === 0 && index === 0) return 'warden';
   if (round >= 3 && index % 5 === 4) return 'sniper';
-  if (round >= 2 && index % 3 === 2) return 'bruiser';
-  return 'scalper';
+  if (round >= 2 && index % 3 === 2) return 'heavy';
+  return 'scout';
 }
 
 /** One permanent rig per slot. After wave 7 only the boss cadence changes. */
@@ -62,7 +62,7 @@ export class Gauntlet {
   private usedSpawns = 0;
 
   constructor() {
-    for (const kind of ['scalper', 'bruiser', 'sniper', 'maker'] as const) {
+    for (const kind of ENEMY_KINDS) {
       let slots = 0;
       for (let r = 1; r <= 10; r++) {
         let n = 0;

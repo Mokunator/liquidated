@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { TICK_DT, TICK_RATE, START_CASH, KILL_HEAL } from '../src/game/constants.ts';
 import { MatchClock } from '../src/game/engine/match.ts';
-import { Gauntlet, waveQuota } from '../src/game/engine/gauntlet.ts';
+import { Gauntlet, killScore, waveQuota } from '../src/game/engine/gauntlet.ts';
 import { fits, probeGround } from '../src/game/engine/collision.ts';
 import { Player } from '../src/game/entities/player.ts';
 import { Bot } from '../src/game/entities/bots.ts';
@@ -10,7 +10,8 @@ import { enemyShotDamage, rangeFalloff } from '../src/game/weapons/ballistics.ts
 import { buildBrushes, createArena, PLAYER_SPAWN, findPath, nearestWaypoint } from '../src/game/maps/map.ts';
 import { FIREARMS, type Brush } from '../src/game/types.ts';
 import { RELOAD, WEAPONS } from '../src/game/weapons/weapons.ts';
-import { applyXp, MAX_LEVEL, mergeProgress, xpToNext } from '../src/game/persistence/progression.ts';
+import { applyXp, MAX_LEVEL, mergeProgress, rankForLevel, xpToNext } from '../src/game/persistence/progression.ts';
+import { credits, points } from '../src/game/ui/format.ts';
 
 const clock = new MatchClock();
 const p = new Player();
@@ -25,8 +26,13 @@ for (let i = 0; i < 4 * TICK_RATE; i++) {
   cues.add(clock.countdownLabel());
   clock.tick(TICK_DT, false, true);
 }
-assert.deepEqual([...cues], ['3', '2', '1', 'LIQUIDATE!', '']);
+assert.deepEqual([...cues], ['3', '2', '1', 'GO!', '']);
 assert.deepEqual([1, 2, 3, 4].map(waveQuota), [5, 7, 9, 12]);
+assert.deepEqual([...new Set(waves.bots.map(b => b.name))], ['SCOUT', 'HEAVY', 'SNIPER', 'WARDEN']);
+assert.deepEqual([1, 10, 20, 30, 40, 50].map(rankForLevel),
+  ['RECRUIT', 'SPECIALIST', 'SERGEANT', 'CAPTAIN', 'COMMANDER', 'COMMANDER']);
+assert.equal(points(killScore(true, 10, false)), '1,500 PTS');
+assert.equal(credits(1650), '1,650 CR');
 clock.paused = true;
 const time = clock.phaseTime;
 clock.tick(2, true, true);
@@ -34,7 +40,7 @@ assert.equal(clock.phaseTime, time);
 clock.paused = false;
 for (let wave = 1; wave <= 25; wave++) {
   waves.start(clock.round, p, brushes);
-  assert.equal(waves.bots.filter(b => b.alive && b.kind === 'maker').length, wave % 5 === 0 ? 1 : 0);
+  assert.equal(waves.bots.filter(b => b.alive && b.kind === 'warden').length, wave % 5 === 0 ? 1 : 0);
   assert.equal(clock.phase, 'live');
   assert.equal(clock.countdownLabel(), '');
   while (waves.killed < waves.quota) {
@@ -54,7 +60,7 @@ clock.start();
 assert.equal(clock.round, 1);
 assert.equal(clock.phase, 'countdown');
 assert.ok(rangeFalloff('pistol', 1400) < rangeFalloff('pistol', 120));
-assert.ok(enemyShotDamage('maker', 500, 'm4', 1, 'head') <= 12);
+assert.ok(enemyShotDamage('warden', 500, 'm4', 1, 'head') <= 12);
 p.applyDamage(36);
 p.applyDamage(100);
 assert.equal(p.health, 64);

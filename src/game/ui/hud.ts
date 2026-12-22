@@ -1,7 +1,8 @@
 import type { Bot } from '../entities/bots.ts';
 import type { Player } from '../entities/player.ts';
-import type { DamagePopup, EnemyKind } from '../types.ts';
+import type { DamagePopup } from '../types.ts';
 import { viewportSize } from '../engine/mobile.ts';
+import { credits, points } from './format.ts';
 import * as THREE from 'three';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -196,7 +197,7 @@ export class Hud {
     }
     if (cash !== this.lastCash) {
       this.lastCash = cash;
-      this.cashVal.textContent = `$${cash.toLocaleString('en-US')}`;
+      this.cashVal.textContent = credits(cash);
     }
   }
 
@@ -206,19 +207,20 @@ export class Hud {
     this.hitHead = head;
   }
 
-  showKill(name: string, headshot: boolean, kind: EnemyKind, weapon: string, combo: number, recovered: number): void {
-    this.killBannerT = kind === 'maker' ? 2.35 : 1.52;
+  showKill(bot: Bot, headshot: boolean, weapon: string, earned: number, combo: number, recovered: number): void {
+    const boss = bot.kind === 'warden';
+    this.killBannerT = boss ? 1.8 : 1.05;
     const item = this.feedNodes.pop()!;
     this.feedNodes.unshift(item);
     this.feedLife.copyWithin(1, 0);
     this.feedLife[0] = 4;
-    item.textContent = `${weapon}   ${headshot ? '⊕' : '›'}   ${name}`;
+    item.textContent = `${weapon}  ${headshot ? '⊕' : '›'}  ${bot.name}`;
     item.classList.remove('hidden');
     this.killfeed.prepend(item);
-    this.killName.textContent = `LIQUIDATED ${name}`;
+    this.killName.textContent = `+${points(earned)}`;
     this.killTag.textContent = recovered > 0 ? `+${Math.ceil(recovered)} HP` : '';
     this.killHead.classList.toggle('hidden', !headshot);
-    this.killBanner.classList.toggle('boss', kind === 'maker');
+    this.killBanner.classList.toggle('boss', boss);
     this.killStack.textContent = combo >= 2 ? `${combo}× COMBO` : '';
     this.killBanner.classList.remove('hidden');
   }
@@ -370,7 +372,7 @@ export class Hud {
       cells[1]!.textContent = String(actor.kills);
       cells[2]!.textContent = String(actor.deaths);
       cells[3]!.textContent = String(actor.headshots);
-      cells[4]!.textContent = bot ? '—' : `$${player.cash}`;
+      cells[4]!.textContent = bot ? '—' : credits(player.cash);
       cells[5]!.textContent = actor.alive ? 'ALIVE' : 'DOWN';
     }
   }

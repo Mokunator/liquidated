@@ -4,7 +4,7 @@ import { clearStoredSession, truncateWallet } from '../../net/wallet.ts';
 import type { GameAudio } from '../audio/audio.ts';
 import type { Input } from '../engine/input.ts';
 import { viewportSize } from '../engine/mobile.ts';
-import type { ArenaId } from '../maps/map.ts';
+import { ARENAS, type ArenaId } from '../maps/map.ts';
 import type { Account } from '../persistence/account.ts';
 import { MAX_LEVEL, rankForLevel, xpToNext } from '../persistence/progression.ts';
 import { Armory } from './armory.ts';
@@ -21,7 +21,7 @@ export class Menus {
   private readonly armory: Armory;
   private readonly root = document.getElementById('menu')!;
   private readonly deploy = document.querySelector<HTMLButtonElement>('#deploy')!;
-  readonly risk = document.querySelector<HTMLInputElement>('#leverage')!;
+  readonly hardcore = document.querySelector<HTMLInputElement>('#hardcore')!;
   private readonly creator = document.getElementById('creator')!;
   private readonly name = document.querySelector<HTMLInputElement>('#creator-callsign')!;
   private readonly save = document.querySelector<HTMLButtonElement>('#creator-save')!;
@@ -33,6 +33,8 @@ export class Menus {
     this.account = account;
     this.lobby = lobby;
     this.signal = signal;
+    const maps = document.querySelector<HTMLSelectElement>('#map-select')!;
+    for (const [id, name] of Object.entries(ARENAS)) maps.add(new Option(name, id));
     this.armory = new Armory(account, lobby, () => {
       this.refreshPreview();
       this.show('locker');
@@ -89,7 +91,7 @@ export class Menus {
 
   setArena(id: ArenaId): void {
     this.root.dataset.arena = id;
-    text('arena-label', id === 'apex' ? 'Apex Rooftop' : 'Mirage Exchange');
+    text('arena-label', ARENAS[id]);
   }
 
   private show(screen: Screen): void {
@@ -269,8 +271,8 @@ export class Menus {
       list.append(row);
     });
     if (!rows.length) {
-      list.textContent = 'No runs banked yet.';
-      if (!offline) podium.textContent = 'No runs banked yet.';
+      list.textContent = 'No scores yet.';
+      if (!offline) podium.textContent = 'No scores yet.';
     }
     text('profile-best', this.account.best.toLocaleString('en-US'));
   }

@@ -34,21 +34,21 @@
         <span id="round-timer">0:00</span>
         <span class="hostiles"><svg class="icon"><use href="#i-target"/></svg><span id="score-bot"></span><span class="hostile-label">Hostiles</span></span>
       </div>
-      <div class="match-points">Score <b id="score-you">0</b><span id="level-hud"></span><span id="risk-hud" class="hidden">10×</span></div>
+      <div class="match-points">Score <b id="score-you">0</b><span id="level-hud"></span><span id="risk-hud" class="hidden">Hardcore</span></div>
       <div id="round-banner" class="hidden">
         <span id="wave-earned"></span>
         <div class="callout-sub" id="wave-reward"></div>
       </div>
     </div>
     <button id="buy-btn" aria-label="Quick-buy armory">
-      <kbd>B</kbd><svg class="icon"><use href="#i-cart"/></svg><span class="desktop-only">Armory</span><b id="cash-val">$600</b>
+      <kbd>B</kbd><svg class="icon"><use href="#i-gun"/></svg><span class="desktop-only">Armory</span><b id="cash-val">600 CR</b>
     </button>
     <button id="pause-btn" class="hidden" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
     <div id="scope" class="hidden"></div>
     <div id="scoreboard" class="glass hidden">
       <h2>Run stats</h2>
       <table>
-        <thead><tr><th>Agent</th><th>K</th><th>D</th><th>HS</th><th>Cash</th><th>Status</th></tr></thead>
+        <thead><tr><th>Agent</th><th>K</th><th>D</th><th>HS</th><th>Credits</th><th>Status</th></tr></thead>
         <tbody id="sb-body"></tbody>
       </table>
     </div>
@@ -75,7 +75,7 @@
     <div class="glass shop">
       <header>
         <h2>Armory</h2>
-        <span id="bankroll"></span>
+        <span id="shop-credits"></span>
         <button class="square" aria-label="Close armory" id="shop-close"><svg class="icon"><use href="#i-x"/></svg></button>
       </header>
       <div id="shop-grid"></div>

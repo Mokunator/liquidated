@@ -103,7 +103,7 @@ export class Bot {
   targetId = -1;
   targetKind: 'player' | 'bot' = 'bot';
   hostile = false;
-  kind: EnemyKind = 'bruiser';
+  kind: EnemyKind = 'heavy';
   maxHealth = MAX_HEALTH;
   telegraph = 0;
   readonly sight = { x: 0, y: 0, z: 0 };
@@ -131,26 +131,26 @@ export class Bot {
     this.spawnIndex = this.id % ENEMY_SPAWNS.length;
     this.lane = this.id % 2;
     const hp = wave <= 1 ? 75 : wave === 2 ? 85 : 100;
-    if (kind === 'scalper') {
-      this.name = 'SCALPER STALKER';
+    if (kind === 'scout') {
+      this.name = 'SCOUT';
       this.maxHealth = hp;
       this.height = 67;
       this.skill = 0.34;
       this.weapon = 'pistol';
-    } else if (kind === 'bruiser') {
-      this.name = 'BEAR-TRAP BRUISER';
+    } else if (kind === 'heavy') {
+      this.name = 'HEAVY';
       this.maxHealth = hp + 15;
       this.height = 84;
       this.skill = 0.42;
       this.weapon = 'rifle';
     } else if (kind === 'sniper') {
-      this.name = 'PHANTOM RECON';
+      this.name = 'SNIPER';
       this.maxHealth = hp;
       this.height = 78;
       this.skill = 0.55;
       this.weapon = 'rail';
     } else {
-      this.name = 'MARKET MAKER';
+      this.name = 'WARDEN';
       this.maxHealth = 380 + 65 * Math.floor(wave / 5);
       this.height = 110;
       this.skill = 0.48;
@@ -171,7 +171,7 @@ export class Bot {
     this.vel.y = 0;
     this.vel.z = 0;
     this.health = this.maxHealth;
-    this.armor = this.kind === 'bruiser' || this.kind === 'maker' ? 40 : 0;
+    this.armor = this.kind === 'heavy' || this.kind === 'warden' ? 40 : 0;
     this.telegraph = 0;
     this.fired = false;
     this.shock.radius = 0;
@@ -235,7 +235,7 @@ export class Bot {
       this.weapon = this.primary ?? this.secondary;
     }
     this.health = this.maxHealth;
-    this.armor = this.kind === 'bruiser' || this.kind === 'maker' ? 40 : 0;
+    this.armor = this.kind === 'heavy' || this.kind === 'warden' ? 40 : 0;
     this.alive = true;
     this.isDead = false;
     this.droppedWeapon = null;
@@ -384,7 +384,7 @@ export class Bot {
 
     let wishx = 0;
     let wishz = 0;
-    const speed = this.kind === 'scalper' ? 260 : this.kind === 'maker' ? 120 : this.weapon === 'pistol' ? 200 : 182;
+    const speed = this.kind === 'scout' ? 260 : this.kind === 'warden' ? 120 : this.weapon === 'pistol' ? 200 : 182;
     const aim = target;
 
     if (this.state === 'engage' && aim) {
@@ -396,7 +396,7 @@ export class Bot {
       this.pitch = approachAngle(this.pitch, Math.atan2(dy, dist), 5.2 * dt);
 
       const readyToFire = this.seeEnemy && this.react <= 0 && this.reload <= 0 && this.burstWait <= 0;
-      if (this.kind === 'scalper') {
+      if (this.kind === 'scout') {
         // Cross the player's sightline while closing, then circle at pistol range.
         if (this.strafeTimer <= 0) {
           if (rand() < 0.36) this.strafeDir *= -1;
@@ -492,7 +492,7 @@ export class Bot {
 
     const fireSpeed = hypot2(this.vel.x, this.vel.z);
     if (this.state === 'engage' && this.seeEnemy && aim && this.reload <= 0 && this.react <= 0 && this.aoe <= 0 &&
-        (this.kind === 'scalper' || this.telegraph > 0 || fireSpeed < 42)) {
+        (this.kind === 'scout' || this.telegraph > 0 || fireSpeed < 42)) {
       return this.tryFire(aim.x, aim.y + aim.height * 0.7, aim.z, dt);
     }
     return null;
@@ -613,7 +613,7 @@ export class Bot {
       tx = this.sight.x; ty = this.sight.y; tz = this.sight.z;
     }
     if (this.burstLeft <= 0) {
-      this.burstLeft = this.kind === 'bruiser' ? 4 : this.weapon === 'pistol' || this.kind === 'sniper' ? 1 : 3 + ((rand() * 3) | 0);
+      this.burstLeft = this.kind === 'heavy' ? 4 : this.weapon === 'pistol' || this.kind === 'sniper' ? 1 : 3 + ((rand() * 3) | 0);
       this.burstWait = 0;
     }
 
@@ -625,7 +625,7 @@ export class Bot {
     dy /= dist;
     dz /= dist;
 
-    const spread = this.kind === 'sniper' ? 0 : this.kind === 'scalper' ? 0.081 : 0.052;
+    const spread = this.kind === 'sniper' ? 0 : this.kind === 'scout' ? 0.081 : 0.052;
     dx += (rand() * 2 - 1) * spread;
     dy += (rand() * 2 - 1) * spread * 0.7;
     dz += (rand() * 2 - 1) * spread;
@@ -637,7 +637,7 @@ export class Bot {
     this.mag -= 1;
     this.fired = true;
     this.burstLeft -= 1;
-    this.cooldown = this.kind === 'sniper' ? 2.5 : this.kind === 'maker' ? 0.16 : def.fireInterval;
+    this.cooldown = this.kind === 'sniper' ? 2.5 : this.kind === 'warden' ? 0.16 : def.fireInterval;
     this.spawnProtect = 0;
     if (this.burstLeft <= 0) this.burstWait = this.kind === 'sniper' ? 2.5 : 0.24 + rand() * 0.3;
     if (this.mag <= 0) this.reload = def.reloadTime;

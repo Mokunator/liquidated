@@ -8,7 +8,8 @@ export type RoundPhase = 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 
 export type TeamId = 'emerald' | 'crimson';
 export type SpecCam = 'pov' | 'chase';
 export type GameMode = 'lobby' | 'play';
-export type EnemyKind = 'scalper' | 'bruiser' | 'sniper' | 'maker';
+export const ENEMY_KINDS = ['scout', 'heavy', 'sniper', 'warden'] as const;
+export type EnemyKind = typeof ENEMY_KINDS[number];
 
 export const WEAPON_IDS: WeaponId[] = [...FIREARMS, 'knife'];
 export const PRIMARY_IDS: WeaponId[] = ['smg', 'mpx', 'rifle', 'm4', 'vulcan', 'rail'];

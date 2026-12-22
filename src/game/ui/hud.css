@@ -142,7 +142,7 @@
   font-weight: 650;
   bottom: calc(var(--floor) + clamp(30px, 4.45vh, 58px) + 44px);
 }
-#buy-btn b, #bankroll { color: var(--mint); font: 700 19px/1 var(--display); }
+#buy-btn b, #shop-credits { color: var(--mint); font: 700 19px/1 var(--display); }
 #buy-btn .icon { width: 17px; height: 17px; }
 kbd { display: inline-block; border: 1px solid #cbe4ff52; padding: 3px 5px; font: 600 11px/1 var(--type); border-radius: 3px; background: #0206097d; color: #fff; }
 #scoreboard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3vh 3vw; min-width: 46vw; }
@@ -160,7 +160,7 @@ kbd { display: inline-block; border: 1px solid #cbe4ff52; padding: 3px 5px; font
 #hud .shop { width: min(91%, 900px); max-height: 94%; overflow: auto; }
 .shop header, .shop-note { display: flex; align-items: center; gap: 20px; }
 .shop h2 { flex: 1; }
-#bankroll { font-size: clamp(24px, 3.3vh, 42px); }
+#shop-credits { font-size: clamp(24px, 3.3vh, 42px); }
 #shop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 3vh 0; }
 #shop-grid .weapon-card { height: min(19.8vh, 172px); padding: 15px 8px 12px; }
 #shop-grid .weapon-card:disabled:not(.on) { opacity: 0.6; }

@@ -2,7 +2,7 @@
   <div class="entry">
     <div class="kicker"><img alt="" src="/logo.png"> Wave survival FPS</div>
     <h1>LIQUIDATED<span>.</span></h1>
-    <p>Take the high ground. Clear the wave.<br>Stay alive on borrowed health.</p>
+    <p>Fight through endless waves solo.<br>Multiplayer coming soon.</p>
     <div id="land-auth" class="hidden">
       <button class="cta" id="play-guest">Play as guest<svg class="icon"><use href="#i-chevrons"/></svg></button>
       <button class="outline" id="connect-wallet">Connect Phantom<svg class="icon"><use href="#i-up-right"/></svg></button>
@@ -42,18 +42,15 @@
       <div class="map-card">
         <div>
           <span class="map-k"><svg class="icon"><use href="#i-map"/></svg> Arena</span>
-          <b id="arena-label">Mirage Exchange</b>
+          <b id="arena-label"></b>
         </div>
         <svg class="icon down"><use href="#i-down"/></svg>
-        <select aria-label="Select arena" id="map-select">
-          <option value="mirage">Mirage Exchange</option>
-          <option value="apex">Apex Rooftop</option>
-        </select>
+        <select aria-label="Select arena" id="map-select"></select>
       </div>
       <label class="risk">
         <svg class="icon"><use href="#i-risk"/></svg>
-        <span><b>10x Leverage</b><small>10× kill score · 50 max HP</small></span>
-        <input id="leverage" type="checkbox" role="switch">
+        <span><b>Hardcore</b><small>50 HP max · 10× kill score</small></span>
+        <input id="hardcore" type="checkbox" role="switch">
       </label>
       <button id="deploy" class="cta" type="button" disabled>Deploy<svg class="icon"><use href="#i-chevrons"/></svg></button>
     </div>
@@ -70,7 +67,7 @@
         </span>
       </button>
       <button class="glass podium" data-tab="leaderboard" aria-label="View global leaderboard">
-        <span class="card-top"><span><svg class="icon"><use href="#i-cup"/></svg>Top liquidators</span><svg class="icon"><use href="#i-up-right"/></svg></span>
+        <span class="card-top"><span><svg class="icon"><use href="#i-cup"/></svg>Top players</span><svg class="icon"><use href="#i-up-right"/></svg></span>
         <span id="podium-list" class="board"></span>
       </button>
     </aside>
@@ -96,13 +93,13 @@
       <div id="gun-data"></div>
       <div id="stat-bars"></div>
       <button id="showcase" class="outline">Show on agent</button>
-      <div class="note" id="gun-note">Buy weapons with in-match cash.</div>
+      <div class="note" id="gun-note">Spend credits on weapons during a run.</div>
     </div>
   </section>
   <section class="tab-panel hidden" data-panel="leaderboard">
     <div id="leaderboard" class="glass drawer edge edge-right wide">
       <div class="kicker"><svg class="icon"><use href="#i-cup"/></svg>Global · Top 10</div>
-      <h2>Phantom Liquidators</h2>
+      <h2>Leaderboard</h2>
       <div class="board-key"><span>Rank &nbsp; / &nbsp; Callsign</span><span>Best score</span></div>
       <div id="leaderboard-list" class="board"></div>
       <div class="note" role="status" id="board-status"></div>

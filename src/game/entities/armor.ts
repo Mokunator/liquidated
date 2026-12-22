@@ -28,8 +28,8 @@ export interface Kit {
 
 export function kitFor(cosmetics: Cosmetics, led: number, body: THREE.Material, emission: THREE.Material, kind?: EnemyKind): Kit {
   const [suit, shell, trim, pants, light] = finishes[cosmetics.armor];
-  const heavy = kind === 'maker' || kind === 'bruiser';
-  const stripe = kind === 'maker' ? 0xdca85c : kind === 'bruiser' ? 0xe57b2b : kind === 'scalper' ? 0xb72c41 :
+  const heavy = kind === 'warden' || kind === 'heavy';
+  const stripe = kind === 'warden' ? 0xdca85c : kind === 'heavy' ? 0xe57b2b : kind === 'scout' ? 0xb72c41 :
     kind === 'sniper' ? 0x7784bb : 0xc7d3cf;
   return { suit, shell, trim, pants, light, led, stripe, heavy, kind, headgear: cosmetics.headgear, body, emission };
 }
@@ -87,7 +87,7 @@ export function helmet(parent: THREE.Group, kit: Kit): THREE.Group {
       .loft(trim, [[0.201, 0.267, 0.105, 0, 0.101], [0.225, 0.253, 0.119, 0, 0.093]], 0.17)
       .box(cyber ? stripe : graphite, 0, 0.26, 0.112, 0.071, 0.063, 0.039, 0.009, -0.37)
       .box(light, 0, 0.253, 0.136, 0.04, 0.01, 0.006);
-    if (kind !== 'scalper') {
+    if (kind !== 'scout') {
       shellMesh.tube(graphite, [-0.133, 0.135, -0.035], [-0.129, 0.077, 0.144], 0.007, 0.004)
         .box(webbing, -0.119, 0.076, 0.14, 0.039, 0.021, 0.017, 0.005);
     }
@@ -99,7 +99,7 @@ export function helmet(parent: THREE.Group, kit: Kit): THREE.Group {
 
 export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
   const { suit, shell, trim, pants, light, stripe, led, kind, heavy } = kit;
-  const w = heavy ? 1.19 : kind === 'scalper' ? 0.89 : 1;
+  const w = heavy ? 1.19 : kind === 'scout' ? 0.89 : 1;
   const body = new Facets()
     .loft(suit, [[-0.023, 0.345, 0.224], [0.154, 0.327, 0.227], [0.44, 0.429 * w, 0.235],
       [0.551, 0.508 * w, 0.203], [0.614, 0.295, 0.18]])
@@ -137,7 +137,7 @@ export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
       for (let j = 0; j < 3; j++) body.box(j === 1 ? stripe : shell, x * 0.198, 0.336 + j * 0.07, 0.099,
         0.093, 0.086, 0.155, 0.016, -0.22, 0, s * 0.13);
     }
-    if (kind === 'maker') {
+    if (kind === 'warden') {
       const bx = s * 0.311;
       body.box(jointBlack, bx, 0.642, -0.089, 0.122, 0.268, 0.192, 0.028)
         .box(trim, bx, 0.773, -0.067, 0.199, 0.169, 0.358, 0.024)
@@ -160,12 +160,12 @@ export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
       [0.538, 0.6, 0.16, 0, -0.156], [0.64, 0.307, 0.17, 0, -0.086]])
       .box(stripe, 0.211, 0.525, 0.108, 0.193, 0.173, 0.12, 0.022, 0.12, 0.42, -0.35);
   }
-  if (kind === 'scalper') {
+  if (kind === 'scout') {
     body.tube(stripe, [-0.184, 0.51, -0.164], [-0.26, 0.817, -0.294], 0.042, 0.025)
       .tube(stripe, [0.184, 0.51, -0.164], [0.26, 0.817, -0.294], 0.042, 0.025);
   }
   // A concentric power cell on the upper plate aligns with the critical volume.
-  const core = kind === 'maker' ? 0.108 : kind ? 0.082 : 0.053;
+  const core = kind === 'warden' ? 0.108 : kind ? 0.082 : 0.053;
   body.tube(graphite, [0, 0.42, 0.144], [0, 0.42, 0.198], core * 1.2, core * 1.06, 6)
     .tube(trim, [0, 0.42, 0.196], [0, 0.42, 0.204], core * 1.02, core, 6)
     .tube(jointBlack, [0, 0.42, 0.202], [0, 0.42, 0.208], core * 0.92, core * 0.87, 6);

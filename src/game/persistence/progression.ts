@@ -5,11 +5,11 @@ export function xpToNext(level: number): number {
 }
 
 export function rankForLevel(level: number): string {
-  if (level >= 40) return 'APEX LIQUIDATOR';
-  if (level >= 30) return 'DIAMOND MARKET MAKER';
-  if (level >= 20) return 'GOLD WHALE';
-  if (level >= 10) return 'SILVER SCALPER';
-  return 'BRONZE TRADER';
+  if (level >= 40) return 'COMMANDER';
+  if (level >= 30) return 'CAPTAIN';
+  if (level >= 20) return 'SERGEANT';
+  if (level >= 10) return 'SPECIALIST';
+  return 'RECRUIT';
 }
 
 interface Progress { level: number; xp: number }

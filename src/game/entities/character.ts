@@ -11,7 +11,7 @@ export const CHARACTER_HEIGHT = 1.855;
 export const CHARACTER_WORLD_SCALE = 72 / CHARACTER_HEIGHT;
 const STANCE = 0.901;
 const signals: Record<EnemyKind, number> = {
-  scalper: 0xff2746, bruiser: 0xffb627, sniper: 0x55e5ff, maker: 0xff662e,
+  scout: 0xff2746, heavy: 0xffb627, sniper: 0x55e5ff, warden: 0xff662e,
 };
 
 export function createCharacter(seed: number, weapon: WeaponId, accent?: number,

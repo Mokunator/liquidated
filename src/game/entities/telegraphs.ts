@@ -29,7 +29,7 @@ export class ThreatSignals {
       }));
       this.beam.visible = false;
       parent.add(this.beam);
-    } else if (bot.kind === 'maker') {
+    } else if (bot.kind === 'warden') {
       this.boundary = ring(0.983, 0xff5c24);
       this.ripple = ring(0.913, 0xffcb62);
       parent.add(this.boundary, this.ripple);

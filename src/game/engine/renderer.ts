@@ -229,9 +229,9 @@ export class Renderer {
   private enemyLook(kind: EnemyKind): Cosmetics {
     return kind === 'sniper'
         ? { visor: 'crimson', armor: 'obsidian', headgear: 'hood' }
-        : kind === 'bruiser'
+        : kind === 'heavy'
           ? { visor: 'gold', armor: 'carbon', headgear: 'helmet' }
-          : kind === 'maker'
+          : kind === 'warden'
             ? { visor: 'gold', armor: 'obsidian', headgear: 'cyber' }
             : { visor: 'crimson', armor: 'carbon', headgear: 'cyber' };
   }

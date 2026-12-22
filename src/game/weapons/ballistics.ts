@@ -32,11 +32,8 @@ export function enemyShotDamage(
   distUnits: number,
   group: HitGroup,
 ): number {
-  let base = 10;
-  if (kind === 'scalper') base = round <= 2 ? 7 : 10;
-  else if (kind === 'bruiser') base = round <= 2 ? 10 : 12;
-  else if (kind === 'sniper') base = 12;
-  else if (kind === 'maker') base = 12;
+  const base = kind === 'scout' ? (round <= 2 ? 7 : 10) :
+    kind === 'heavy' && round <= 2 ? 10 : 12;
   const scaled = base * rangeFalloff(weapon, distUnits);
   const loc = group === 'head' ? 1.15 : group === 'limb' ? 0.85 : 1;
   const dmg = scaled * loc;

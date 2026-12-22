@@ -2,6 +2,7 @@ import { unlockWaveFor } from '../engine/gauntlet.ts';
 import type { Account } from '../persistence/account.ts';
 import { WEAPON_IDS, type WeaponId } from '../types.ts';
 import { WEAPONS } from '../weapons/weapons.ts';
+import { credits } from './format.ts';
 import type { LobbyScene } from './lobby.ts';
 
 export function weaponCard(id: WeaponId, compact = false): HTMLButtonElement {
@@ -71,7 +72,7 @@ export class Armory {
       `Slot ${d.slot} · ${d.slot === 1 ? 'Primary' : 'Sidearm'}`;
     document.getElementById('gun-title')!.textContent = d.name;
     document.getElementById('gun-data')!.textContent = blade ? 'Free · Close quarters' :
-      `$${d.price.toLocaleString('en-US')}  /  ${d.magSize} rounds  /  ${d.automatic ? 'Auto' : 'Semi'}`;
+      `${credits(d.price)}  /  ${d.magSize} rounds  /  ${d.automatic ? 'Auto' : 'Semi'}`;
     const rpm = Math.round(60 / d.fireInterval);
     const kick = d.pattern.reduce((sum, p) => sum + Math.hypot(p.p, p.y), 0) / d.pattern.length;
     const control = Math.max(0, 100 - Math.round(380 * d.punchScale * kick / d.recoilRecovery));

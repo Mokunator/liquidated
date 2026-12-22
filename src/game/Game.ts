@@ -16,6 +16,7 @@ import { SHOCK_RADIUS } from './entities/telegraphs.ts';
 import { createArena, PLAYER_SPAWN } from './maps/map.ts';
 import { Account } from './persistence/account.ts';
 import { applyXp, rankForLevel } from './persistence/progression.ts';
+import { credits, points } from './ui/format.ts';
 import { Hud } from './ui/hud.ts';
 import { LobbyScene } from './ui/lobby.ts';
 import { Menus } from './ui/menus.ts';
@@ -59,7 +60,7 @@ export class Game implements Simulation {
   private lastX = 0;
   private lastY = 0;
   private waitingForLandscape = false;
-  private leveraged = false;
+  private hardcore = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
@@ -203,10 +204,10 @@ export class Game implements Simulation {
     this.hud.setMatchEnd(false, '', '');
     this.time = this.combo = this.comboT = this.bossTime = 0;
     this.cue = '';
-    this.leveraged = this.menus.risk.checked;
-    this.clock.start(this.leveraged ? 10 : START_MULT);
+    this.hardcore = this.menus.hardcore.checked;
+    this.clock.start(this.hardcore ? 10 : START_MULT);
     const p = this.player;
-    p.gauntletStart(this.account.accent, this.leveraged ? 50 : START_HEALTH);
+    p.gauntletStart(this.account.accent, this.hardcore ? 50 : START_HEALTH);
     p.kills = p.headshots = p.deaths = p.damageDealt = 0;
     p.spawn(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, this.brushes);
     p.yaw = Math.PI;
@@ -292,7 +293,7 @@ export class Game implements Simulation {
     this.syncUI();
     const level = this.account.profile!.stats.level;
     this.hud.setCountdown('');
-    this.hud.setMatchEnd(true, 'LIQUIDATED', `${this.clock.score.toLocaleString('en-US')} BANKED`,
+    this.hud.setMatchEnd(true, 'LIQUIDATED', points(this.clock.score),
       `WAVE ${this.clock.round} · ${this.player.kills} KILLS\nLV ${level} · ${rankForLevel(level)}`);
   }
 
@@ -323,7 +324,7 @@ export class Game implements Simulation {
     if (cue !== this.cue) {
       this.cue = cue;
       this.hud.setCountdown(cue);
-      if (cue) this.audio.countdown(cue === 'LIQUIDATE!');
+      if (cue) this.audio.countdown(this.clock.phase === 'live');
     }
     if (this.comboT > 0 && (this.comboT -= dt) <= 0) this.combo = 0;
     if (input.debugToggle) this.hud.showDebug = !this.hud.showDebug;
@@ -356,7 +357,7 @@ export class Game implements Simulation {
         this.audio.footstep(bot.pos.x, bot.pos.y, bot.pos.z, false, bot.id % 2 === 0, this.brushes);
       }
       if (shot) this.fire.enemyFire(bot, this.clock.round, shot);
-      if (bot.kind === 'maker') this.bossPulse(bot, dt);
+      if (bot.kind === 'warden') this.bossPulse(bot, dt);
       if (!p.alive) break;
     }
   }
@@ -399,13 +400,14 @@ export class Game implements Simulation {
     p.cash += killReward(head);
     const health = p.health;
     p.heal(KILL_HEAL);
-    this.clock.score += killScore(head, this.clock.multiplier, bot.kind === 'maker');
+    const earned = killScore(head, this.clock.multiplier, bot.kind === 'warden');
+    this.clock.score += earned;
     this.waves.killed++;
     this.combo++;
     this.comboT = 3.2;
     this.gainXP(100 + (head ? 50 : 0) + this.combo * 10);
-    this.hud.showKill(bot.name, head, bot.kind, p.def.name, this.combo, p.health - health);
-    this.audio.liquidate(bot.kind, head);
+    this.hud.showKill(bot, head, p.def.name, earned, this.combo, p.health - health);
+    this.audio.killConfirm(bot.kind, head);
     this.objective();
   };
 
@@ -433,13 +435,13 @@ export class Game implements Simulation {
     this.bossTime = 0;
     this.waves.start(this.clock.round, this.player, this.brushes);
     this.audio.setMusicMood(this.clock.round % 5 === 0 ? 'boss' : 'combat');
-    this.hud.showRoundCallout(`WAVE ${this.clock.round} · +$${bonus}`, reward, 1.4);
+    this.hud.showRoundCallout(`WAVE ${this.clock.round}`, `+${credits(bonus)}${reward ? ` · ${reward}` : ''}`, 1.4);
     this.objective();
   }
 
   private objective(): void {
     const remaining = this.waves.quota - this.waves.killed;
-    this.hud.setWave(this.mobile, this.clock.round, remaining, this.waves.quota, this.account.profile!.stats.level, this.leveraged);
+    this.hud.setWave(this.mobile, this.clock.round, remaining, this.waves.quota, this.account.profile!.stats.level, this.hardcore);
   }
 
   draw(dt: number, alpha: number): void {

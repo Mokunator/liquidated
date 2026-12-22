@@ -3,7 +3,7 @@ import type { Brush, BrushKind, TeamId, Waypoint } from '../types.ts';
 import { navigation } from './navigation.ts';
 export { findPath, nearestWaypoint } from './navigation.ts';
 
-export const ARENAS = { mirage: 'Mirage Exchange', apex: 'Apex Rooftop' } as const;
+export const ARENAS = { mirage: 'Mirage Plaza', apex: 'Apex Rooftop' } as const;
 export type ArenaId = keyof typeof ARENAS;
 export type Piece = 'floor' | 'perimeter' | 'building' | 'pier' | 'vault' | 'ceiling' | 'stall' | 'awning'
   | 'crate' | 'container' | 'terrace' | 'stairs' | 'bridge' | 'beam' | 'roof' | 'hvac' | 'server' | 'barrier';

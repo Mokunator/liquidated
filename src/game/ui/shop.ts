@@ -3,11 +3,12 @@ import { FIREARMS } from '../types.ts';
 import { canAfford } from '../weapons/economy.ts';
 import { WEAPONS } from '../weapons/weapons.ts';
 import { weaponCard } from './armory.ts';
+import { credits } from './format.ts';
 
-/** In-run cash only. A successful selection goes straight back to combat. */
+/** In-run credits only. A successful selection goes straight back to combat. */
 export class Shop {
   private readonly root = document.getElementById('buy-menu')!;
-  private readonly balance = document.getElementById('bankroll')!;
+  private readonly balance = document.getElementById('shop-credits')!;
   private readonly status = document.getElementById('shop-status')!;
   private readonly player: Player;
   private readonly equip: () => void;
@@ -33,14 +34,14 @@ export class Shop {
     this.open = true;
     this.root.classList.remove('hidden');
     const p = this.player;
-    this.balance.textContent = `$${p.cash.toLocaleString('en-US')}`;
-    this.status.textContent = 'Run paused · Weapons last for this run.';
+    this.balance.textContent = credits(p.cash);
+    this.status.textContent = 'Paused · Credits and weapons reset each run.';
     FIREARMS.forEach((id, i) => {
       const { button, price } = this.cards[i]!;
       const active = p.weapon === id;
       button.disabled = active || (!p.owned[id] && !canAfford(p.cash, id));
       button.classList.toggle('on', active);
-      price.textContent = active ? 'Equipped' : p.owned[id] ? 'Equip' : `$${WEAPONS[id].price.toLocaleString('en-US')}`;
+      price.textContent = active ? 'Equipped' : p.owned[id] ? 'Equip' : credits(WEAPONS[id].price);
     });
     document.getElementById('shop-close')!.focus({ preventScroll: true });
   }
@@ -54,6 +55,6 @@ export class Shop {
     const id = FIREARMS[index];
     if (!this.open || !id) return;
     if (this.player.buyWeapon(id)) this.equip();
-    else this.status.textContent = this.player.weapon === id ? 'Already equipped.' : 'Not enough cash.';
+    else this.status.textContent = this.player.weapon === id ? 'Already equipped.' : 'Not enough credits.';
   }
 }

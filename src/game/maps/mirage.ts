@@ -26,7 +26,7 @@ function crate(a: Art, b: Solid): void {
     t.box(0xbd874e, x + s * (w / 2 - 1), y, z, 2.6, 4, depth, 0, Math.atan2(h - 11, d - 10));
     t.box(0xd6a366, x, b.maxy - 0.7, z + s * d / 4, w - 5, 1.48, d / 2 - 0.7);
   }
-  a.sign('LX', x - w * 0.19, y - 7, b.minz - 0.77, 12, '#2f251b', '#d9be7e');
+  a.sign('MP', x - w * 0.19, y - 7, b.minz - 0.77, 12, '#2f251b', '#d9be7e');
 }
 
 function container(a: Art, b: Solid): void {
@@ -44,7 +44,7 @@ function container(a: Art, b: Solid): void {
       m.tube(0xa6b5b3, [x + s * (w / 2 + 1), y - 35, z + q * 9], [x + s * (w / 2 + 1), y + 35, z + q * 9], 1.25);
       m.box(0xe6b84f, x + s * (w / 2 + 1), y + q * (h / 2 - 4), z, 3, 5, d - 12);
     }
-    a.sign('LX   081', x, y + 4, z + s * (d / 2 + 0.54), 82, '#ffefd5', '#263b47', s > 0 ? 0 : Math.PI);
+    a.sign('MP   081', x, y + 4, z + s * (d / 2 + 0.54), 82, '#ffefd5', '#263b47', s > 0 ? 0 : Math.PI);
   }
 }
 
@@ -232,7 +232,7 @@ export function mirage(a: Art, arena: Arena): void {
   }
   a.sign('A', 236, 79, -288.1, 86, '#ffedce');
   a.sign('B', -227, 69, -284.2, 79, '#185774');
-  a.sign('EXCHANGE', 0, 208, 147.5, 102, '#ffe5ad', '#23535a');
+  a.sign('PLAZA', 0, 208, 147.5, 73, '#ffe5ad', '#23535a');
   a.sign('A', 456, 58, 614.5, 70, '#b23d26');
   a.sign('B', -424, 59, 614.5, 66, '#215878');
   for (const s of SIDES) {

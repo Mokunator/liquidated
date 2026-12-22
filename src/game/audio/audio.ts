@@ -166,7 +166,7 @@ export class GameAudio {
   bodyHit(): void { this.emit('hit', 0.5, 0.96 + Math.random() * 0.08); }
   hurt(head: boolean): void { this.emit('hurt', head ? 0.7 : 0.47, head ? 0.92 : 1.03); }
   countdown(go: boolean): void { this.emit(go ? 'go' : 'tick', 0.51); }
-  liquidate(kind: EnemyKind, head: boolean): void { this.emit('kill', 0.38, kind === 'maker' ? 0.72 : head ? 1.25 : 1); }
+  killConfirm(kind: EnemyKind, head: boolean): void { this.emit('kill', 0.38, kind === 'warden' ? 0.72 : head ? 1.25 : 1); }
   waveClear(): void { this.emit('clear', 0.48); }
   weaponUnlock(): void { this.emit('unlock', 0.34); }
   levelUp(): void { this.emit('level', 0.47); }

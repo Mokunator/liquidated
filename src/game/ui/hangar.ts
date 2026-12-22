@@ -1,12 +1,50 @@
 import * as THREE from 'three';
 import { alloy, Facets, HALF_PI, luminous, SIDES } from '../engine/geometry.ts';
+import { ARENAS, buildBrushes, type ArenaId } from '../maps/map.ts';
 import { canvas, randomSequence, texture } from '../maps/materials.ts';
 import { panorama } from '../maps/skyline.ts';
 
 const INK = 0x101820, STEEL = 0x39495b, TRIM = 0x758ba1, PLATE = 0x253341;
 const TEAL = 0x00e676, GOLD = 0xeda83e;
 
-/** Animated set dressing. The prices are fictional; nothing connects to an exchange. */
+/** Draw the actual cover layout with the player's starting direction facing up. */
+function briefing(id: ArenaId): HTMLCanvasElement {
+  return canvas(512, 336, c => {
+    c.fillStyle = '#081e29';
+    c.fillRect(0, 0, 512, 336);
+    c.fillStyle = '#183643';
+    for (let x = 0; x < 512; x += 24) c.fillRect(x, 0, 1, 336);
+    for (let y = 0; y < 336; y += 24) c.fillRect(0, y, 512, 1);
+    c.save();
+    c.translate(164, 168);
+    c.scale(-0.215, -0.215);
+    for (const b of buildBrushes(id)) {
+      if (b.piece === 'floor' || b.miny > 100) continue;
+      c.fillStyle = b.kind === 'wall' ? '#487485' : b.kind === 'metal' ? '#86afbf' : '#296158';
+      c.fillRect(b.minx, b.minz, b.maxx - b.minx, b.maxz - b.minz);
+    }
+    c.restore();
+    c.lineWidth = 2;
+    c.strokeStyle = '#91ffe38a';
+    for (const radius of [53, 100, 146]) {
+      c.beginPath(); c.arc(164, 168, radius, 0, Math.PI * 2); c.stroke();
+    }
+    c.fillStyle = '#f9bf64';
+    for (const [x, y] of [[136, 75], [236, 132], [90, 106]] as const) {
+      c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#62ffbc';
+    c.beginPath(); c.moveTo(164, 265); c.lineTo(175, 286); c.lineTo(164, 282); c.lineTo(153, 286); c.fill();
+    c.fillRect(329, 108, 52, 5);
+    c.font = 'bold 33px Arial';
+    c.fillStyle = '#ddf8ff';
+    ARENAS[id].toUpperCase().split(' ').forEach((line, i) => c.fillText(line, 328, 156 + 38 * i, 167));
+    c.font = 'bold 19px monospace';
+    c.fillStyle = '#76d1c1';
+    c.fillText(id === 'apex' ? 'HELIPAD' : 'COURTYARD', 330, 230);
+  });
+}
+
 function terminal(parent: THREE.Group, side: number, max: number) {
   const frame = new THREE.Group();
   frame.position.set(side * 2.07, 1.83, -1.98);
@@ -17,51 +55,25 @@ function terminal(parent: THREE.Group, side: number, max: number) {
     .box(PLATE, 0, -1.125, -0.13, 0.22, 2.25, 0.12, 0.02);
   for (const s of SIDES) shell.box(TRIM, s * 0.66, 0, 0.045, 0.018, 0.89, 0.018);
   shell.attach(frame, alloy());
-  let last = 225;
-  const display = canvas(512, 336, c => {
-    const r = randomSequence(side + 34);
-    c.fillStyle = '#071e26'; c.fillRect(0, 0, 512, 336);
-    c.fillStyle = '#cae3e5'; c.font = 'bold 22px monospace';
-    c.fillText(side > 0 ? 'LIQ / USD' : 'LX INDEX', 22, 39);
-    c.fillStyle = '#00ee99'; c.fillText(side > 0 ? '1,486.54   +4.23%' : '88,237.30   +3.10%', 238, 39);
-    c.fillStyle = '#174045';
-    for (let i = 0; i < 13; i++) c.fillRect(i * 40 + 15, 59, 1.2, 252);
-    for (let i = 0; i < 8; i++) c.fillRect(15, 60 + i * 36, 480, 1.2);
-    for (let i = 0; i < 47; i++) {
-      const v = 218 - i * 2.33 + Math.cos(i * 0.36 + side) * 21 + Math.sin(i * 1.3) * 14 + r() * 16;
-      c.fillStyle = v < last ? '#21ee9b' : '#ff6a59';
-      c.fillRect(19 + i * 10, last, 6, v - last);
-      c.fillRect(21 + i * 10, Math.min(last, v) - r() * 17, 1.7, Math.abs(last - v) + 25);
-      c.fillStyle = '#218078';
-      c.fillRect(19 + i * 10, 310, 7, -r() * 49);
-      last = v;
-    }
-    c.fillStyle = '#00ff8022';
-    for (let i = 0; i < 336; i += 4) c.fillRect(0, i, 512, 1);
-  });
+  const display = briefing(side < 0 ? 'mirage' : 'apex');
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.84),
     new THREE.MeshBasicMaterial({ map: texture(display, max), toneMapped: false }));
   screen.position.z = 0.051;
-  const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.012, 0.63),
-    new THREE.MeshBasicMaterial({ color: 0x82ffda, transparent: true, opacity: 0.47, depthWrite: false }));
-  tick.position.set(0, -0.049, 0.053);
-  const price = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.003),
-    new THREE.MeshBasicMaterial({ color: 0x35eab6, transparent: true, opacity: 0.62, depthWrite: false }));
-  price.position.z = 0.054;
-  const candle = new THREE.Mesh(new THREE.PlaneGeometry(0.017, 1),
-    new THREE.MeshBasicMaterial({ color: 0x54ffc6, toneMapped: false }));
-  candle.position.set(0.59, 0, 0.055);
-  frame.add(screen, tick, price, candle);
+  const sweep = canvas(256, 256, c => {
+    const glow = c.createConicGradient(0, 128, 128);
+    glow.addColorStop(0.78, '#00e67600');
+    glow.addColorStop(1, '#00e67699');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = '#8bffcf';
+    c.fillRect(128, 127, 128, 2);
+  });
+  const radar = new THREE.Mesh(new THREE.CircleGeometry(0.365, 48),
+    new THREE.MeshBasicMaterial({ map: texture(sweep, max), toneMapped: false, transparent: true, depthWrite: false }));
+  radar.position.set(-0.23, 0, 0.054);
+  frame.add(screen, radar);
   parent.add(frame);
-  const base = (168 - last) * 0.0025;
-  return (time: number) => {
-    tick.position.x = ((time * (side > 0 ? 0.18 : 0.26) + 0.34) % 1.2) - 0.6;
-    const delta = 0.014 + 0.034 * Math.sin(time * 4.4 + side) + 0.017 * Math.sin(time * 9.4 - side);
-    price.position.y = base + delta;
-    candle.position.y = base + delta * 0.5;
-    candle.scale.y = Math.max(0.003, Math.abs(delta));
-    candle.material.color.setHex(delta > 0 ? 0x54ffc6 : 0xff6a59);
-  };
+  return (time: number) => { radar.rotation.z = side - time * 1.26; };
 }
 
 function deck(parent: THREE.Group, max: number): void {
