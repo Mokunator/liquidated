@@ -48,8 +48,8 @@
       </div>
       <div id="bottom-right">
         <div class="hud-block cash">
-          <span class="hud-k">SQUAD</span>
-          <span id="cash-val" class="hud-v">EMERALD</span>
+          <span class="hud-k">CASH</span>
+          <span id="cash-val" class="hud-v">$800</span>
         </div>
         <div id="weapon-name">V-47</div>
         <div id="ammo"><span id="ammo-mag">30</span><span class="reserve">/ <span id="ammo-res">90</span></span></div>
@@ -65,10 +65,11 @@
           <span id="score-bot">0</span>
           <span class="team-cr">CRIMSON</span>
         </div>
-        <div id="alive-line">FIRST TO 10</div>
+        <div id="alive-line">FIRST TO 5</div>
+        <div id="round-banner" class="hidden">EMERALD WINS ROUND 1</div>
         <div id="round-line" class="hidden">LIVE <span id="round-phase">0</span></div>
       </div>
-      <button id="buy-btn" type="button">LOADOUT [B]</button>
+      <button id="buy-btn" type="button">BUY [B]</button>
       <button id="pause-btn" class="hidden" type="button" aria-label="Pause">
         <span></span><span></span>
       </button>
@@ -114,8 +115,8 @@
       </div>
       <div id="buy-menu" class="hidden">
         <div class="shop-card">
-          <div class="sb-title">LOADOUT SWAP</div>
-          <div id="shop-cash">EMERALD KIT</div>
+          <div class="sb-title">BUY MENU</div>
+          <div id="shop-cash">$800</div>
           <div id="shop-list"></div>
           <button id="shop-close" type="button">CLOSE</button>
         </div>
@@ -133,7 +134,7 @@
         <div class="sb-title">LIQUIDATIONS</div>
         <table>
           <thead>
-            <tr><th>AGENT</th><th>TEAM</th><th>K</th><th>D</th><th>HS</th></tr>
+            <tr><th>AGENT</th><th>K</th><th>D</th><th>HS</th><th>$CASH</th><th>STATUS</th></tr>
           </thead>
           <tbody id="sb-body"></tbody>
         </table>

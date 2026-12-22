@@ -218,6 +218,12 @@ wss.on('connection', (ws) => {
       if (msg.type === 'input' && client.wallet) {
         arena.setInput(client.wallet, msg as unknown as InputMsg);
       }
+      if (msg.type === 'buy' && client.wallet) {
+        arena.buy(client.wallet, String(msg.weapon ?? ''));
+      }
+      if (msg.type === 'rematch' && client.wallet) {
+        arena.rematch();
+      }
       if (msg.type === 'chat' && client.wallet) {
         const profile = getProfile(client.wallet);
         const text = String(msg.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);

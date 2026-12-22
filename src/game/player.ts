@@ -3,14 +3,15 @@ import {
   CROUCH_HEIGHT,
   GRAVITY,
   JUMP_VELOCITY,
-  MAX_ARMOR,
   MAX_HEALTH,
   PLAYER_RADIUS,
-  RESPAWN_TIME,
   SPAWN_PROTECT,
   STAND_EYE,
   STAND_HEIGHT,
+  START_CASH,
 } from './constants.ts';
+import { applyDamage as applyCombatDamage } from './combat.ts';
+import { canAfford, weaponPrice } from './economy.ts';
 import { depenetrate, moveActor, probeGround } from './collision.ts';
 import { damp, hypot2, yawForward, yawRight } from './math.ts';
 import { airMove, groundMove, wishSpeedFor } from './movement.ts';
@@ -29,6 +30,7 @@ export class Player {
   health = MAX_HEALTH;
   armor = 0;
   alive = true;
+  isDead = false;
   onGround = true;
   crouching = false;
   height = STAND_HEIGHT;
@@ -70,7 +72,9 @@ export class Player {
   ads = 0;
   killerId = -1;
   deathTime = 0;
-  cash = 16000;
+  cash = START_CASH;
+  diedThisRound = false;
+  droppedWeapon: WeaponId | null = null;
   stride = 0;
   footLeft = true;
 
@@ -86,6 +90,9 @@ export class Player {
     this.vel.z = 0;
     this.health = MAX_HEALTH;
     this.alive = true;
+    this.isDead = false;
+    this.diedThisRound = false;
+    this.droppedWeapon = null;
     this.crouching = false;
     this.height = STAND_HEIGHT;
     this.eye = STAND_EYE;
@@ -96,7 +103,7 @@ export class Player {
     this.weapon = this.primary ?? this.secondary;
     this.respawn = 0;
     this.spawnProtect = SPAWN_PROTECT;
-    this.armor = MAX_ARMOR;
+    this.armor = 0;
     this.switchTimer = 0;
     this.lastHurt = 0;
     this.hurtDir = 0;
@@ -255,7 +262,7 @@ export class Player {
   }
 
   resetLoadout(): void {
-    this.applyLoadout(this.primary ?? 'rifle', this.secondary, this.accent);
+    this.applyLoadout(this.primary ?? 'pistol', this.secondary, this.accent);
   }
 
   applyLoadout(primary: WeaponId, secondary: WeaponId, accent = this.accent): void {
@@ -263,12 +270,46 @@ export class Player {
     this.primary = null;
     this.secondary = 'pistol';
     this.helmet = true;
-    this.armor = MAX_ARMOR;
+    this.armor = 0;
     this.accent = accent;
     this.giveWeapon(secondary);
-    this.giveWeapon(primary);
+    if (primary !== secondary) this.giveWeapon(primary);
     this.refillOwned();
-    this.weapon = primary;
+    this.weapon = this.primary ?? this.secondary;
+  }
+
+  pistolStart(accent = this.accent): void {
+    this.cash = START_CASH;
+    this.applyLoadout('pistol', 'pistol', accent);
+    this.weapon = 'pistol';
+  }
+
+  resetForRound(died: boolean): void {
+    this.diedThisRound = died;
+    if (died) {
+      const accent = this.accent;
+      const cash = this.cash;
+      this.applyLoadout('pistol', 'pistol', accent);
+      this.cash = cash;
+      this.weapon = 'pistol';
+    } else {
+      this.refillOwned();
+      this.weapon = this.primary ?? this.secondary;
+    }
+    this.health = MAX_HEALTH;
+    this.armor = 0;
+    this.alive = true;
+    this.isDead = false;
+    this.droppedWeapon = null;
+  }
+
+  buyWeapon(id: WeaponId): boolean {
+    if (!canAfford(this.cash, id)) return false;
+    const def = WEAPONS[id];
+    if (!def || def.slot === 3) return false;
+    this.cash -= weaponPrice(id);
+    this.giveWeapon(id);
+    return true;
   }
 
   refillOwned(): void {
@@ -284,24 +325,18 @@ export class Player {
   }
 
   applyDamage(amount: number, fromX = 0, fromZ = 0): boolean {
-    if (!this.alive || this.spawnProtect > 0) return false;
-    let dmg = amount;
-    if (this.armor > 0) {
-      const absorb = Math.min(this.armor, dmg);
-      this.armor -= absorb;
-      dmg -= absorb;
-    }
-    this.health -= dmg;
+    if (this.isDead || !this.alive || this.spawnProtect > 0) return false;
+    const result = applyCombatDamage(this, amount);
+    if (result.applied <= 0 && !result.killed) return false;
     this.lastHurt = 0.55;
     this.hurtFlash = 1;
     const dx = fromX - this.pos.x;
     const dz = fromZ - this.pos.z;
     this.hurtDir = Math.atan2(dx, dz) - this.yaw;
-    if (this.health <= 0) {
-      this.health = 0;
-      this.alive = false;
-      this.deaths += 1;
-      this.respawn = RESPAWN_TIME;
+    if (result.killed) {
+      this.diedThisRound = true;
+      this.droppedWeapon = this.weapon;
+      this.respawn = 0;
       this.punchP = 0;
       this.punchY = 0;
       this.vel.x = 0;

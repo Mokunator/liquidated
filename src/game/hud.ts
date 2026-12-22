@@ -15,6 +15,8 @@ export interface ScoreRow {
   kills: number;
   deaths: number;
   headshots: number;
+  cash: number;
+  alive: boolean;
   you?: boolean;
 }
 
@@ -49,6 +51,8 @@ export class Hud {
   private damageLayer = el<HTMLDivElement>('damage-layer');
   private menu = el<HTMLDivElement>('menu');
   private roundTimer = el<HTMLSpanElement>('round-timer');
+  private phaseBanner = el<HTMLDivElement>('alive-line');
+  private roundBanner = el<HTMLDivElement>('round-banner');
   private buyMenu = el<HTMLDivElement>('buy-menu');
   private shopList = el<HTMLDivElement>('shop-list');
   private shopCash = el<HTMLDivElement>('shop-cash');
@@ -147,13 +151,17 @@ export class Hud {
     join?.classList.toggle('hidden', !canJoin);
   }
 
-  setRoundHud(timer: number, emerald: number, crimson: number): void {
+  setRoundHud(timer: number, emerald: number, crimson: number, banner = '', cash = 0): void {
     const t = Math.max(0, timer);
     const m = Math.floor(t / 60);
     const s = Math.floor(t % 60);
     this.roundTimer.textContent = `${m}:${s.toString().padStart(2, '0')}`;
     this.scoreYou.textContent = String(emerald);
     this.scoreBot.textContent = String(crimson);
+    this.phaseBanner.textContent = banner;
+    this.roundBanner.textContent = banner;
+    this.roundBanner.classList.toggle('hidden', !banner.startsWith('EMERALD WINS') && !banner.startsWith('CRIMSON WINS') && !banner.includes('DRAW') && !banner.includes('MATCH'));
+    this.cashVal.textContent = `$${Math.max(0, Math.floor(cash))}`;
   }
 
   fillShop(
@@ -168,7 +176,7 @@ export class Hud {
       btn.type = 'button';
       btn.className = 'shop-item';
       btn.disabled = item.owned;
-      btn.innerHTML = `<span>${item.label}</span><span>${item.owned ? 'EQUIPPED' : 'SELECT'}</span>`;
+      btn.innerHTML = `<span>${item.label}</span><span>${item.owned ? 'OWNED' : `$${item.price}`}</span>`;
       btn.addEventListener('click', () => onBuy(item.id));
       this.shopList.appendChild(btn);
     }
@@ -270,9 +278,8 @@ export class Hud {
           ? 'AUTO'
           : 'SEMI';
 
-    this.cashVal.textContent = 'EMERALD';
     this.respawn.classList.toggle('hidden', player.alive || spectating);
-    if (!player.alive) this.respawn.textContent = `RESPAWN  ${player.respawn.toFixed(1)}`;
+    if (!player.alive) this.respawn.textContent = 'LIQUIDATED';
     this.crosshair.style.opacity = (player.alive || spectating) && player.ads < 0.45 ? '1' : '0';
 
     this.scoreboard.classList.toggle('hidden', !scoreboard);
@@ -328,7 +335,7 @@ export class Hud {
   private fillScoreboard(rows: ScoreRow[]): void {
     let html = '';
     for (const row of rows) {
-      html += `<tr class="${row.you ? 'you' : ''}"><td>${row.name}</td><td>${row.team}</td><td>${row.kills}</td><td>${row.deaths}</td><td>${row.headshots}</td></tr>`;
+      html += `<tr class="${row.you ? 'you' : ''}"><td>${row.name}</td><td>${row.kills}</td><td>${row.deaths}</td><td>${row.headshots}</td><td>$${row.cash}</td><td>${row.alive ? 'ALIVE' : 'DEAD'}</td></tr>`;
     }
     if (this.sbBody.innerHTML !== html) this.sbBody.innerHTML = html;
   }
@@ -412,7 +419,7 @@ export class Hud {
       const sx = (this.proj.x * 0.5 + 0.5) * w;
       const sy = (-this.proj.y * 0.5 + 0.5) * h;
       node.classList.remove('hidden');
-      node.textContent = String(Math.round(p.amount));
+      node.textContent = p.label ?? String(Math.round(p.amount));
       node.style.transform = `translate(${sx}px, ${sy}px)`;
       node.style.opacity = String(Math.max(0, p.life / p.maxLife));
       node.classList.toggle('head', p.headshot);

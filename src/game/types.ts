@@ -2,7 +2,7 @@ export type WeaponId = 'smg' | 'rifle' | 'm4' | 'pistol' | 'deagle' | 'knife';
 export type WeaponSlot = 1 | 2 | 3;
 export type HitGroup = 'head' | 'chest' | 'limb';
 export type BrushKind = 'floor' | 'wall' | 'crate' | 'metal' | 'siteA' | 'siteB' | 'trim' | 'ramp';
-export type RoundPhase = 'lobby' | 'countdown' | 'live' | 'match';
+export type RoundPhase = 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 'match';
 export type TeamId = 'emerald' | 'crimson';
 export type SpecCam = 'pov' | 'chase';
 export type GameMode = 'lobby' | 'play' | 'spectate';
@@ -108,6 +108,7 @@ export interface DamagePopup {
   headshot: boolean;
   life: number;
   maxLife: number;
+  label?: string;
 }
 
 export interface Waypoint {

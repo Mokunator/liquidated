@@ -195,7 +195,7 @@ export class Effects {
     this.spawnDebris(x, y, z, nx, ny, nz);
   }
 
-  spawnPopup(x: number, y: number, z: number, amount: number, headshot: boolean): void {
+  spawnPopup(x: number, y: number, z: number, amount: number, headshot: boolean, label?: string): void {
     const p = this.popups.find((x) => !x.active) ?? this.popups[0]!;
     p.active = true;
     p.x = x;
@@ -203,6 +203,7 @@ export class Effects {
     p.z = z;
     p.amount = amount;
     p.headshot = headshot;
+    p.label = label;
     p.life = p.maxLife;
   }
 

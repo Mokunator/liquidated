@@ -1,13 +1,14 @@
 import {
-  BOT_RESPAWN_TIME,
   GRAVITY,
-  MAX_ARMOR,
   MAX_HEALTH,
   PLAYER_RADIUS,
   SPAWN_PROTECT,
   STAND_EYE,
   STAND_HEIGHT,
+  START_CASH,
 } from './constants.ts';
+import { applyDamage as applyCombatDamage } from './combat.ts';
+import { canAfford, weaponPrice } from './economy.ts';
 import { depenetrate, losClear, moveActor, probeGround, separateCircles } from './collision.ts';
 import { findPath, nearestWaypoint, teamSpawns } from './map.ts';
 import { angDelta, approachAngle, hypot2, rand, randRange } from './math.ts';
@@ -48,11 +49,17 @@ export class Bot {
   yaw = Math.PI;
   pitch = 0;
   health = MAX_HEALTH;
-  armor = MAX_ARMOR;
+  armor = 0;
   alive = true;
+  isDead = false;
   onGround = true;
   height = STAND_HEIGHT;
-  weapon: WeaponId = 'rifle';
+  weapon: WeaponId = 'pistol';
+  primary: WeaponId | null = null;
+  secondary: WeaponId = 'pistol';
+  cash = START_CASH;
+  diedThisRound = false;
+  droppedWeapon: WeaponId | null = null;
   frozen = false;
   mag = 30;
   cooldown = 0;
@@ -99,8 +106,6 @@ export class Bot {
     this.spawnIndex = id % 3;
     this.skill = 0.38 + (id % 3) * 0.08;
     this.lane = id % 2;
-    if (id % 3 === 2) this.weapon = 'smg';
-    if (id === 5) this.weapon = 'm4';
   }
 
   spawn(brushes: readonly Brush[]): void {
@@ -116,8 +121,11 @@ export class Bot {
     this.vel.y = 0;
     this.vel.z = 0;
     this.health = MAX_HEALTH;
-    this.armor = MAX_ARMOR;
+    this.armor = 0;
     this.alive = true;
+    this.isDead = false;
+    this.diedThisRound = false;
+    this.droppedWeapon = null;
     this.state = 'patrol';
     this.yaw = this.team === 'emerald' ? Math.PI : 0;
     this.pitch = 0;
@@ -141,30 +149,72 @@ export class Bot {
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
   }
 
-  applyDamage(amount: number, dirX = 0, dirZ = 0): boolean {
-    if (!this.alive || this.spawnProtect > 0) return false;
-    this.lastHit = 1.5;
-    let dmg = amount;
-    if (this.armor > 0) {
-      const absorb = Math.min(this.armor, dmg);
-      this.armor -= absorb;
-      dmg -= absorb;
+  pistolStart(): void {
+    this.cash = START_CASH;
+    this.primary = null;
+    this.secondary = 'pistol';
+    this.weapon = 'pistol';
+    this.diedThisRound = false;
+    this.droppedWeapon = null;
+  }
+
+  resetForRound(died: boolean): void {
+    this.diedThisRound = died;
+    if (died) {
+      this.primary = null;
+      this.secondary = 'pistol';
+      this.weapon = 'pistol';
+    } else {
+      this.weapon = this.primary ?? this.secondary;
     }
-    this.health -= dmg;
-    if (this.health <= 0) {
-      this.health = 0;
-      this.alive = false;
+    this.health = MAX_HEALTH;
+    this.armor = 0;
+    this.alive = true;
+    this.isDead = false;
+    this.droppedWeapon = null;
+    this.mag = WEAPONS[this.weapon].magSize;
+  }
+
+  buyWeapon(id: WeaponId): boolean {
+    if (!canAfford(this.cash, id)) return false;
+    const def = WEAPONS[id];
+    if (!def || def.slot === 3) return false;
+    this.cash -= weaponPrice(id);
+    if (def.slot === 1) this.primary = id;
+    if (def.slot === 2) this.secondary = id;
+    this.weapon = id;
+    this.mag = def.magSize;
+    return true;
+  }
+
+  autoBuy(): void {
+    if (this.primary) return;
+    const order: WeaponId[] = ['m4', 'rifle', 'smg', 'deagle'];
+    for (const id of order) {
+      if (id === 'deagle' && this.secondary === 'deagle') continue;
+      if (this.buyWeapon(id)) return;
+    }
+  }
+
+  applyDamage(amount: number, dirX = 0, dirZ = 0): boolean {
+    if (this.isDead || !this.alive || this.spawnProtect > 0) return false;
+    this.lastHit = 1.5;
+    const result = applyCombatDamage(this, amount);
+    if (result.killed) {
       this.state = 'dead';
-      this.deaths += 1;
-      this.respawn = BOT_RESPAWN_TIME;
+      this.diedThisRound = true;
+      this.droppedWeapon = this.weapon;
+      this.respawn = 0;
       this.deathTime = 0;
       this.vel.x = dirX * 280;
       this.vel.z = dirZ * 280;
       this.vel.y = 96;
       return true;
     }
-    this.vel.x += dirX * 46;
-    this.vel.z += dirZ * 46;
+    if (result.applied > 0) {
+      this.vel.x += dirX * 46;
+      this.vel.z += dirZ * 46;
+    }
     return false;
   }
 

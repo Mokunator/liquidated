@@ -59,6 +59,9 @@ export interface FighterSnap {
   kills: number;
   deaths: number;
   headshots: number;
+  cash: number;
+  primary: WeaponId | null;
+  secondary: WeaponId;
   cosmetics: Cosmetics;
 }
 
@@ -104,10 +107,12 @@ export interface LobbyPlayer {
 export interface SnapshotMsg {
   type: 'snapshot';
   t: number;
-  phase: 'lobby' | 'countdown' | 'live' | 'match';
+  phase: 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 'match';
   phaseTime: number;
   scoreEmerald: number;
   scoreCrimson: number;
+  round: number;
+  banner: string;
   online: number;
   humans: number;
   queue: number;
