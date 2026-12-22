@@ -123,6 +123,7 @@ export class Game {
   private cosmetics: Cosmetics = { ...DEFAULT_COSMETICS };
   private localSlot = -1;
   private queued = false;
+  private lastQueueJoin = 0;
   private inputSeq = 0;
   private lastSnap: SnapshotMsg | null = null;
   private matchBanner = false;
@@ -1891,7 +1892,11 @@ export class Game {
     if (msg.type === 'snapshot') {
       this.lastSnap = msg;
       if (this.queued && (msg.phase === 'lobby' || msg.phase === 'countdown') && this.token) {
-        this.net.send(this.joinPayload());
+        const now = performance.now();
+        if (now - this.lastQueueJoin > 1000) {
+          this.lastQueueJoin = now;
+          this.net.send(this.joinPayload());
+        }
       }
       if (this.inOnlineSession()) {
         this.snaps.push(msg);
