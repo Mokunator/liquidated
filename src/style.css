@@ -16,6 +16,7 @@ html, body {
   margin: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--hud);
@@ -27,8 +28,11 @@ html, body {
 
 #game {
   display: block;
-  width: 100vw;
-  height: 100vh;
+  position: fixed;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   touch-action: none;
   user-select: none;
 }
@@ -42,7 +46,10 @@ body.cursor-free #match-end {
 
 #hud {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   pointer-events: none;
   z-index: 2;
   touch-action: none;
@@ -417,7 +424,10 @@ body.cursor-free #match-end {
 
 #menu {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 5;
   display: block;
   background:
@@ -610,7 +620,10 @@ body.cursor-free #match-end {
 }
 #pause-menu {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 16;
   display: grid;
   place-items: center;
@@ -632,7 +645,10 @@ body.cursor-free #match-end {
 #pause-exit { margin-top: 10px; }
 #extract-menu {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 16;
   display: grid;
   place-items: center;
@@ -644,8 +660,8 @@ body.cursor-free #match-end {
 #take-profit, #double-down { width: 100%; margin-top: 10px; }
 #buy-window {
   position: fixed;
-  left: 50%;
-  top: 18%;
+  left: calc(var(--app-x, 0px) + var(--app-w, 100%) / 2);
+  top: calc(var(--app-y, 0px) + var(--app-h, 100%) * 0.18);
   transform: translateX(-50%);
   z-index: 12;
   text-align: center;
@@ -702,11 +718,15 @@ body.cursor-free #match-end {
 }
 #creator {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 18;
   display: grid;
   place-items: end start;
   padding: 24px;
+  overflow: auto;
   background: linear-gradient(90deg, rgba(9,10,15,0.82), rgba(9,10,15,0.18));
 }
 #creator.hidden { display: none; }
@@ -1011,7 +1031,10 @@ kbd {
 }
 #rotate-prompt {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 20;
   display: grid;
   place-items: center;
@@ -1047,8 +1070,10 @@ body.touch #bottom-left {
   top: max(12px, env(safe-area-inset-top));
   width: 132px;
 }
-body.touch #bottom-left .hud-k { min-width: 0; font-size: 9px; }
+body.touch #bottom-left .hud-block { gap: 6px; }
+body.touch #bottom-left .hud-k { min-width: 42px; font-size: 9px; }
 body.touch #bottom-left .hud-v { font-size: 18px; }
+body.touch #bottom-left .bar { margin: 2px 0 4px; }
 body.touch #buy-btn {
   bottom: auto;
   top: 72px;
@@ -1056,7 +1081,26 @@ body.touch #buy-btn {
   border-radius: 999px;
   background: rgba(8, 10, 12, 0.42);
 }
-body.touch #killfeed { top: 58px; }
+body.touch #killfeed {
+  top: 86px;
+  right: max(12px, env(safe-area-inset-right));
+  max-height: 54px;
+  overflow: hidden;
+}
+body.touch .feed-item { font-size: 10px; padding: 3px 6px; }
+body.touch #top-center {
+  width: min(360px, 46vw);
+  overflow: hidden;
+}
+body.touch #alive-line,
+body.touch #round-banner,
+body.touch .callout-sub {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 body.touch #debug { display: none; }
 body.touch .brand h1 { font-size: 20px; }
 body.touch .lobby-top { padding: 10px 12px 6px; }
@@ -1065,6 +1109,112 @@ body.touch .lobby-actions { right: 12px; bottom: 14px; width: min(220px, 30vw); 
 body.touch .lobby-drawer { right: 12px; top: 68px; width: min(280px, 36vw); }
 body.touch #player-callsign { font-size: 20px; }
 body.touch #demo-tdm { font-size: 15px; padding: 12px 14px; }
+body.touch #kill-banner {
+  top: auto;
+  bottom: max(72px, calc(env(safe-area-inset-bottom) + 66px));
+  min-width: 0;
+  width: min(260px, 58vw);
+  padding: 5px 10px 7px;
+  letter-spacing: 0.1em;
+}
+body.touch #kill-banner.kill-maker { min-width: 0; }
+body.touch #kill-name { font-size: 15px; }
+body.touch #hit-dir {
+  width: min(168px, 42vw);
+  height: min(168px, 42vw);
+}
+body.touch #bottom-right {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(78px, calc(env(safe-area-inset-right) + 70px));
+  left: auto;
+  bottom: auto;
+  transform: none;
+  text-align: right;
+}
+body.touch #ammo { font-size: 20px; }
+body.touch #weapon-slots {
+  bottom: max(8px, env(safe-area-inset-bottom));
+}
+@media (max-height: 430px) {
+  body.touch #stick-rest,
+  body.touch #stick {
+    width: 64px;
+    height: 64px;
+    margin: -32px 0 0 -32px;
+  }
+  body.touch #btn-fire-left {
+    width: 54px;
+    height: 54px;
+    bottom: max(118px, calc(env(safe-area-inset-bottom) + 118px));
+  }
+  body.touch #touch-actions {
+    width: 176px;
+    height: 176px;
+  }
+  body.touch #btn-fire { width: 76px; height: 76px; }
+  body.touch #btn-ads { right: 86px; bottom: 14px; width: 48px; height: 48px; }
+  body.touch #btn-jump { right: 14px; bottom: 86px; width: 48px; height: 48px; }
+  body.touch #btn-crouch { right: 88px; bottom: 72px; width: 44px; height: 44px; }
+  body.touch #btn-reload { right: 64px; bottom: 126px; width: 42px; height: 42px; }
+  body.touch #weapon-slots button { min-width: 46px; height: 38px; }
+  body.touch #scoreline { font-size: 14px; }
+  body.touch #alive-line {
+    font-size: 10px;
+    margin-top: 3px;
+    max-width: 62vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.touch #round-banner { font-size: 13px; margin-top: 4px; letter-spacing: 0.08em; }
+  body.touch .callout-sub { font-size: 10px; margin-top: 3px; }
+  body.touch #buy-window { top: 24%; }
+  body.touch #buy-window-timer { font-size: 44px; margin: 2px 0; }
+  body.touch .buy-window-k,
+  body.touch .buy-window-sub { font-size: 11px; letter-spacing: 0.14em; }
+  body.touch #kill-banner { bottom: max(64px, calc(env(safe-area-inset-bottom) + 58px)); }
+  body.touch .lobby-telemetry {
+    top: 48px;
+    bottom: auto;
+    width: min(168px, 24vw);
+  }
+  body.touch #leaderboard { display: none; }
+  body.touch #player-callsign { font-size: 16px; margin-bottom: 4px; }
+  body.touch .stat-row { font-size: 10px; }
+  body.touch .stat-row b { font-size: 13px; }
+  body.touch .lobby-actions { width: min(180px, 28vw); }
+  body.touch .lobby-drawer {
+    top: 48px;
+    width: min(250px, 38vw);
+    max-height: calc(var(--app-h, 100vh) - 64px);
+  }
+  body.touch .lobby-top { padding: 6px 10px 4px; gap: 8px; }
+  body.touch .brand h1 { font-size: 16px; }
+  body.touch .brand .mark { width: 28px; height: 28px; }
+  body.touch #creator { padding: 8px; place-items: center; }
+  body.touch .creator-card {
+    width: min(520px, 94vw);
+    max-height: calc(var(--app-h, 100vh) - 16px);
+    overflow: auto;
+    padding: 10px 12px;
+  }
+  body.touch .creator-card h2 { font-size: 16px; margin: 4px 0 8px; }
+  body.touch .choice-label { margin: 6px 0 4px; }
+  body.touch .choice-row button { padding: 6px 8px; font-size: 12px; }
+  body.touch #creator-save { margin-top: 8px; padding: 10px 12px; }
+  body.touch #alive-line {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+  }
+  body.touch #round-banner,
+  body.touch .callout-sub {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .lobby-top { padding: 8px 12px 4px; gap: 8px; }
   .brand .mark { width: 30px; height: 30px; }
@@ -1269,7 +1419,10 @@ body.touch .desktop-sens { display: none; }
 body.lobby #hud { display: none !important; }
 #prematch {
   position: fixed;
-  inset: 0;
+  left: var(--app-x, 0px);
+  top: var(--app-y, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
   z-index: 6;
   pointer-events: none;
 }

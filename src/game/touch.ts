@@ -147,7 +147,7 @@ export class TouchControls {
     if ((e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
     this.onFirstTouch();
-    const leftMax = window.innerWidth * LEFT_ZONE;
+    const leftMax = (window.visualViewport?.width ?? window.innerWidth) * LEFT_ZONE;
     for (const touch of Array.from(e.changedTouches)) {
       if (touch.clientX < leftMax && this.stickId === null) {
         this.stickId = touch.identifier;

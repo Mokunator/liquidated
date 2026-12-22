@@ -105,6 +105,10 @@ export class Bot {
   maxHealth = MAX_HEALTH;
   telegraph = 0;
   aoe = 0;
+  homeX = 0;
+  homeY = 0;
+  homeZ = 0;
+  fallCount = 0;
 
   constructor(id: number) {
     this.id = id;
@@ -202,6 +206,10 @@ export class Bot {
     this.targetId = -1;
     depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
+    this.homeX = this.pos.x;
+    this.homeY = this.pos.y;
+    this.homeZ = this.pos.z;
+    this.fallCount = 0;
   }
 
   pistolStart(): void {
@@ -309,6 +317,7 @@ export class Bot {
     if (this.frozen) {
       this.vel.x = 0;
       this.vel.z = 0;
+      this.recoverFall(brushes);
       return null;
     }
 
@@ -442,7 +451,7 @@ export class Bot {
     this.landed = !this.wasOnGround && moved.onGround;
     this.wasOnGround = moved.onGround;
     this.onGround = moved.onGround;
-    this.contain(brushes, points);
+    this.contain(brushes);
     const traveled = hypot2(this.pos.x - this.prevPos.x, this.pos.z - this.prevPos.z);
     this.stepDistance += traveled;
     if ((this.state === 'patrol' || this.state === 'hunt' || this.state === 'peek') && traveled < 0.45) {
@@ -470,7 +479,6 @@ export class Bot {
     allies: readonly Bot[],
     blockers: readonly EnemyRef[],
     brushes: readonly Brush[],
-    points: readonly Waypoint[],
   ): void {
     if (!this.alive || !this.active) return;
     for (const other of allies) {
@@ -482,26 +490,39 @@ export class Bot {
       const dummy = { x: enemy.x, z: enemy.z };
       separateCircles(this.pos, dummy, PLAYER_RADIUS * 2 + 8, 0.7);
     }
-    this.contain(brushes, points);
+    this.contain(brushes);
   }
 
-  contain(brushes: readonly Brush[], points: readonly Waypoint[]): void {
+  contain(brushes: readonly Brush[]): void {
     clampToArena(this.pos, PLAYER_RADIUS);
     depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
     clampToArena(this.pos, PLAYER_RADIUS);
-    if (offPlayableMap(this.pos) || this.pos.y < -2) {
-      const spot = points[nearestWaypoint(points, this.pos.x, this.pos.z)]!;
-      this.pos.x = spot.x;
-      this.pos.y = spot.y;
-      this.pos.z = spot.z;
-      this.vel.x = 0;
-      this.vel.y = 0;
-      this.vel.z = 0;
-      depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
-      clampToArena(this.pos, PLAYER_RADIUS);
-    }
+    this.recoverFall(brushes);
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
     if (this.onGround && this.vel.y < 0) this.vel.y = 0;
+  }
+
+  recoverFall(brushes: readonly Brush[]): void {
+    if (!this.alive || !this.active) return;
+    if (this.pos.y >= -2 && !offPlayableMap(this.pos)) return;
+    this.fallCount += 1;
+    if (this.fallCount >= 2) {
+      this.pos.x = this.homeX;
+      this.pos.z = this.homeZ;
+      this.pos.y = this.homeY + 28;
+    } else {
+      this.pos.y = 28;
+    }
+    this.vel.x = 0;
+    this.vel.y = 0;
+    this.vel.z = 0;
+    clampToArena(this.pos, PLAYER_RADIUS);
+    depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
+    clampToArena(this.pos, PLAYER_RADIUS);
+    this.prevPos.x = this.pos.x;
+    this.prevPos.y = this.pos.y;
+    this.prevPos.z = this.pos.z;
+    this.onGround = false;
   }
 
   private pickTarget(enemies: readonly EnemyRef[], brushes: readonly Brush[], eyeY: number): EnemyRef | null {

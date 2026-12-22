@@ -27,7 +27,7 @@ import { Hud, type ScoreRow } from './hud.ts';
 import { Input } from './input.ts';
 import { LobbyScene } from './lobby.ts';
 import { buildBrushes, buildWaypoints, PLAYER_SPAWN } from './map.ts';
-import { isPortrait, isTouchDevice } from './mobile.ts';
+import { applyViewportCss, isPortrait, isTouchDevice, viewportSize } from './mobile.ts';
 import { TouchControls } from './touch.ts';
 import { angDelta, clamp, damp, lookDir, randSpread } from './math.ts';
 import { Player } from './player.ts';
@@ -143,8 +143,9 @@ export class Game {
     this.renderer = new Renderer(canvas);
     this.input = new Input(canvas);
     this.hud = new Hud();
-    this.view = new Viewmodel(window.innerWidth / window.innerHeight);
-    this.lobby = new LobbyScene(window.innerWidth / window.innerHeight);
+    const bootView = applyViewportCss();
+    this.view = new Viewmodel(bootView.w / bootView.h);
+    this.lobby = new LobbyScene(bootView.w / bootView.h);
     this.renderer.buildMap(this.brushes);
     this.renderer.scene.add(this.effects.group);
     this.renderer.spawnBots(BOT_COUNT);
@@ -173,6 +174,8 @@ export class Game {
     });
 
     window.addEventListener('resize', this.onResize);
+    window.visualViewport?.addEventListener('resize', this.onResize);
+    window.visualViewport?.addEventListener('scroll', this.onResize);
     document.addEventListener('pointerlockchange', this.onPointerLock);
 
     const sens = document.getElementById('sens') as HTMLInputElement | null;
@@ -343,6 +346,7 @@ export class Game {
 
   private setBuyWindowVisible(visible: boolean): void {
     document.getElementById('buy-window')?.classList.toggle('hidden', !visible);
+    if (visible) document.getElementById('kill-banner')?.classList.add('hidden');
   }
 
   private releaseCursor(): void {
@@ -453,9 +457,10 @@ export class Game {
   }
 
   private onResize = (): void => {
+    const view = viewportSize();
     this.renderer.resize();
-    this.view.setAspect(window.innerWidth / window.innerHeight);
-    this.lobby.setAspect(window.innerWidth / window.innerHeight);
+    this.view.setAspect(view.w / view.h);
+    this.lobby.setAspect(view.w / view.h);
     this.syncMobileUi();
   };
 
@@ -679,7 +684,7 @@ export class Game {
       bot.frozen = this.phase !== 'live' || this.paused;
       const enemies = this.enemiesFor(bot.team);
       const shot = bot.tick(dt, this.brushes, this.nav.points, this.nav.edges, enemies, this.bots);
-      bot.resolveCrowd(this.bots, enemies, this.brushes, this.nav.points);
+      bot.resolveCrowd(this.bots, enemies, this.brushes);
       if (bot.alive && bot.onGround && bot.stepDistance > 90) {
         bot.stepDistance = 0;
         this.audio.footstep(bot.pos.x, bot.pos.y, bot.pos.z, false, bot.id % 2 === 0);
@@ -1645,7 +1650,7 @@ export class Game {
     for (const bot of this.bots) {
       if (!bot.active || !bot.alive) continue;
       separateCircles(this.player.pos, bot.pos, PLAYER_RADIUS * 2 + 8, 0.15);
-      bot.contain(this.brushes, this.nav.points);
+      bot.contain(this.brushes);
     }
     this.player.contain(this.brushes);
   }
@@ -1949,6 +1954,9 @@ export class Game {
           y: b.pos.y,
           z: b.pos.z,
           onGround: b.onGround,
+          fallCount: b.fallCount,
+          homeX: b.homeX,
+          homeZ: b.homeZ,
           alive: b.alive,
           active: b.active,
           team: b.team,
@@ -1983,6 +1991,15 @@ export class Game {
           bot.applyDamage(9999, 0, 1);
           game.registerKill(game.player, bot, 'P-12', false, true);
         }
+      },
+      dropHostile: (times = 1) => {
+        const bot = game.bots.find((b) => b.active && b.alive);
+        if (!bot) return null;
+        for (let i = 0; i < times; i++) {
+          bot.pos.y = -40;
+          bot.recoverFall(game.brushes);
+        }
+        return { id: bot.id, x: bot.pos.x, y: bot.pos.y, z: bot.pos.z, fallCount: bot.fallCount, homeX: bot.homeX, homeZ: bot.homeZ };
       },
     };
   }

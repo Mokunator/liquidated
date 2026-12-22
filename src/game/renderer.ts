@@ -11,7 +11,7 @@ import {
 import type { Brush, BrushKind, EnemyKind, WeaponId } from './types.ts';
 import type { Cosmetics } from '../net/protocol.ts';
 import { MAP_HALF } from './constants.ts';
-import { isTouchDevice, mobilePixelRatio } from './mobile.ts';
+import { applyViewportCss, isTouchDevice, mobilePixelRatio } from './mobile.ts';
 
 function hash(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -294,7 +294,10 @@ export class Renderer {
       logarithmicDepthBuffer: false,
     });
     this.renderer.setPixelRatio(mobilePixelRatio());
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const boot = applyViewportCss();
+    this.renderer.setSize(boot.w, boot.h, false);
+    this.canvas.style.width = `${boot.w}px`;
+    this.canvas.style.height = `${boot.h}px`;
     MAX_ANISO = this.renderer.capabilities.getMaxAnisotropy();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = !touch;
@@ -303,7 +306,7 @@ export class Renderer {
     this.renderer.toneMapping = touch ? THREE.LinearToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
-    this.camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 2, 4200);
+    this.camera = new THREE.PerspectiveCamera(90, boot.w / boot.h, 2, 4200);
     this.scene.background = new THREE.Color(0x87ceeb);
     this.scene.fog = new THREE.Fog(0xd7ebf7, 1400, 3400);
 
@@ -740,12 +743,13 @@ export class Renderer {
   }
 
   resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = applyViewportCss();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(mobilePixelRatio());
     this.renderer.setSize(w, h, false);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
   }
 
   render(viewScene: THREE.Scene, viewCam: THREE.Camera, showViewmodel = true): void {

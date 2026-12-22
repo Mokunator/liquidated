@@ -2,6 +2,7 @@ import type { Bot } from './bots.ts';
 import type { Player } from './player.ts';
 import type { DamagePopup, EnemyKind, KillEvent } from './types.ts';
 import { killCallout } from './gauntlet.ts';
+import { viewportSize } from './mobile.ts';
 import * as THREE from 'three';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -231,6 +232,9 @@ export class Hud {
     this.killStack.textContent =
       this.killStreak >= 10 ? '10x RAMPAGE' : this.killStreak >= 5 ? '5x COMBO' : this.killStreak >= 3 ? `${this.killStreak}x` : this.killStreak === 2 ? '2x' : '';
     this.killBanner.classList.remove('hidden');
+    this.killBanner.style.animation = 'none';
+    void this.killBanner.offsetWidth;
+    this.killBanner.style.animation = '';
   }
 
   update(
@@ -397,8 +401,7 @@ export class Hud {
   }
 
   private updateHpBars(bots: readonly Bot[], camera: THREE.Camera): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = viewportSize();
     for (let i = 0; i < this.hpNodes.length; i++) {
       const node = this.hpNodes[i]!;
       const fill = this.hpFills[i]!;
@@ -422,8 +425,7 @@ export class Hud {
   }
 
   private updateChevrons(bots: readonly Bot[], camera: THREE.Camera): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = viewportSize();
     for (let i = 0; i < this.chevrons.length; i++) {
       const node = this.chevrons[i]!;
       const bot = bots[i];
@@ -448,8 +450,7 @@ export class Hud {
   }
 
   private updatePopups(popups: DamagePopup[], camera: THREE.Camera): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = viewportSize();
     for (let i = 0; i < this.popupNodes.length; i++) {
       const node = this.popupNodes[i]!;
       const p = popups[i];

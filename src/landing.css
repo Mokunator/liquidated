@@ -103,21 +103,39 @@ html, body {
 }
 
 .land-x {
-  margin-top: 8px;
-  color: var(--accent);
+  margin-top: 10px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
   text-decoration: none;
-  letter-spacing: 0.04em;
-  font-size: 14px;
+  border: 1px solid rgba(242, 240, 230, 0.28);
+}
+
+.land-x svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
 }
 
 .land-x:hover {
-  text-decoration: underline;
+  color: var(--accent);
+  border-color: rgba(0, 230, 118, 0.55);
 }
 
-.land-x-note {
-  margin: -10px 0 0;
-  color: rgba(242, 240, 230, 0.72);
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+@media (max-width: 520px) {
+  .land { gap: 14px; padding: 24px 16px; }
+  .land-logo { width: min(132px, 42vw); }
+  .land-play,
+  .land-guest { min-width: min(220px, 78vw); }
+}
+
+@media (max-height: 430px) {
+  .land { gap: 8px; padding: 10px 16px; }
+  .land-logo { width: 84px; }
+  .land h1 { font-size: 26px; letter-spacing: 0.22em; }
+  .land-play,
+  .land-guest { padding: 10px 22px; }
+  .land-x { margin-top: 2px; width: 36px; height: 36px; }
 }
