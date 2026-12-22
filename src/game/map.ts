@@ -109,13 +109,9 @@ export function buildBrushes(): Brush[] {
   brushes.push(crate(-128, 442, 44, 32, 28, 0, 'metal'));
   brushes.push(crate(84, 442, 44, 32, 28, 0, 'metal'));
 
-  // Mid lane walls with connector gaps
-  brushes.push(wall(-128, -392, -104, -168));
-  brushes.push(wall(-128, -72, -104, 72));
-  brushes.push(wall(-128, 168, -104, 392));
-  brushes.push(wall(104, -392, 128, -168));
-  brushes.push(wall(104, -72, 128, 72));
-  brushes.push(wall(104, 168, 128, 392));
+  // Two lanes only: seal the old mid corridor
+  brushes.push(wall(-128, -392, -104, 392));
+  brushes.push(wall(104, -392, 128, 392));
 
   // Left crate alley
   brushes.push(wall(-430, -392, -406, -150));

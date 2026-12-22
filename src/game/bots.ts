@@ -28,13 +28,11 @@ export interface EnemyRef {
 }
 
 const EMERALD_GOALS: number[][] = [
-  [2, 3, 4, 5, 17, 19],
   [7, 8, 9, 10, 11],
   [12, 13, 14, 15, 16],
 ];
 
 const CRIMSON_GOALS: number[][] = [
-  [4, 3, 2, 1, 19, 17],
   [11, 10, 9, 8, 7],
   [16, 15, 14, 13, 12],
 ];
@@ -100,7 +98,7 @@ export class Bot {
     this.name = this.team === 'emerald' ? `EM-${(id % 3) + 1}` : `CR-${(id % 3) + 1}`;
     this.spawnIndex = id % 3;
     this.skill = 0.38 + (id % 3) * 0.08;
-    this.lane = id % 3;
+    this.lane = id % 2;
     if (id % 3 === 2) this.weapon = 'smg';
     if (id === 5) this.weapon = 'm4';
   }

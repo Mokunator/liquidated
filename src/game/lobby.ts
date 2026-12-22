@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { animateLobbyIdle, createCharacter, type CharacterRig } from './character.ts';
-import type { Cosmetics } from '../net/protocol.ts';
+import type { Cosmetics, LobbyPlayer } from '../net/protocol.ts';
 import type { WeaponId } from './types.ts';
 
 export class LobbyScene {
@@ -11,11 +11,11 @@ export class LobbyScene {
   private yawVel = 0;
   private dragging = false;
   private playerRig: CharacterRig;
-  private leftRig: CharacterRig;
-  private rightRig: CharacterRig;
+  private rosterRigs: CharacterRig[] = [];
   private weapon: WeaponId = 'rifle';
   private accent = 0x00e676;
   private cosmetics: Cosmetics | undefined;
+  private rosterKey = '';
   private pulse = 0;
   private trimMats: THREE.MeshBasicMaterial[] = [];
 
@@ -32,9 +32,7 @@ export class LobbyScene {
     this.buildHangar();
 
     this.playerRig = createCharacter(0, 'rifle', this.accent);
-    this.leftRig = createCharacter(0, 'rifle');
-    this.rightRig = createCharacter(0, 'rifle');
-    this.placeSquad();
+    this.place(this.playerRig, 0, 0, 0, 1);
     this.scene.add(this.group);
   }
 
@@ -55,11 +53,39 @@ export class LobbyScene {
     this.weapon = primary;
     this.accent = accent;
     this.cosmetics = cosmetics;
-    this.group.remove(this.playerRig.root, this.leftRig.root, this.rightRig.root);
+    this.group.remove(this.playerRig.root);
     this.playerRig = createCharacter(0, primary === 'pistol' || primary === 'deagle' ? 'pistol' : 'rifle', accent, cosmetics);
-    this.leftRig = createCharacter(0, 'rifle', accent);
-    this.rightRig = createCharacter(0, 'rifle', accent);
-    this.placeSquad();
+    this.place(this.playerRig, 0, 0, 0, 1);
+  }
+
+  setRoster(players: LobbyPlayer[] | null): void {
+    const key = players ? players.map((p) => `${p.slot}:${p.team}:${p.primary}:${p.cosmetics.visor}:${p.cosmetics.armor}:${p.cosmetics.headgear}`).join('|') : '';
+    if (key === this.rosterKey) return;
+    this.rosterKey = key;
+    for (const rig of this.rosterRigs) this.group.remove(rig.root);
+    this.rosterRigs = [];
+    this.playerRig.root.visible = !players;
+    if (!players) return;
+    const spots: Record<number, readonly [number, number, number]> = {
+      0: [-1.55, 0, 0.1],
+      1: [-2.15, 0, -0.85],
+      2: [-0.85, 0, -0.85],
+      3: [1.55, 0, 0.1],
+      4: [0.85, 0, -0.85],
+      5: [2.15, 0, -0.85],
+    };
+    const ordered = players.length === 1 ? [{ ...players[0]!, slot: 0 }] : players;
+    for (const player of ordered) {
+      const rig = createCharacter(
+        player.team === 'emerald' ? 0 : 1,
+        player.primary === 'pistol' || player.primary === 'deagle' ? 'pistol' : 'rifle',
+        undefined,
+        player.cosmetics,
+      );
+      const spot = players.length === 1 ? ([0, 0, 0] as const) : (spots[player.slot] ?? spots[0]!);
+      this.place(rig, spot[0], spot[1], spot[2], players.length === 1 ? 1 : 0.9);
+      this.rosterRigs.push(rig);
+    }
   }
 
   addYaw(delta: number, dt = 1 / 60): void {
@@ -79,18 +105,11 @@ export class LobbyScene {
       if (Math.abs(this.yawVel) < 0.002) this.yawVel = 0;
     }
     this.group.rotation.y = this.yaw;
-    animateLobbyIdle(this.playerRig, dt);
-    animateLobbyIdle(this.leftRig, dt);
-    animateLobbyIdle(this.rightRig, dt);
+    if (this.playerRig.root.visible) animateLobbyIdle(this.playerRig, dt);
+    for (const rig of this.rosterRigs) animateLobbyIdle(rig, dt);
     this.pulse += dt;
     const glow = 0.72 + Math.sin(this.pulse * 2.2) * 0.18;
     for (const mat of this.trimMats) mat.opacity = glow;
-  }
-
-  private placeSquad(): void {
-    this.place(this.playerRig, 0, 0, 0, 1);
-    this.place(this.leftRig, -1.42, 0, -0.92, 0.92);
-    this.place(this.rightRig, 1.42, 0, -0.92, 0.92);
   }
 
   private place(rig: CharacterRig, x: number, y: number, z: number, scale: number): void {

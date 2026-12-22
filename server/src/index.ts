@@ -203,6 +203,21 @@ wss.on('connection', (ws) => {
       if (msg.type === 'input' && client.wallet) {
         arena.setInput(client.wallet, msg as unknown as InputMsg);
       }
+      if (msg.type === 'chat' && client.wallet) {
+        const profile = getProfile(client.wallet);
+        const text = String(msg.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!profile || !text) return;
+        const payload = JSON.stringify({
+          type: 'chat',
+          name: profile.callsign,
+          team: arena.teamOf(client.wallet) ?? 'emerald',
+          text,
+          t: Date.now(),
+        });
+        for (const other of clients) {
+          if (other.ws.readyState === 1) other.ws.send(payload);
+        }
+      }
     } catch {
       ws.send(JSON.stringify({ type: 'error', message: 'Bad message' }));
     }

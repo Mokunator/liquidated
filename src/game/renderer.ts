@@ -114,12 +114,10 @@ vec3 blendLane(vec3 base, vec3 laneSrgb, float cover) {
         `#include <map_fragment>
 {
   vec2 gp = vGroundWorld.xz;
-  float mid = laneCover(gp, vec2(0.0, 0.0), vec2(10.0, 360.0));
   float laneA = laneCover(gp, vec2(-340.0, 0.0), vec2(9.0, 340.0));
   float laneB = laneCover(gp, vec2(340.0, 0.0), vec2(9.0, 340.0));
   float spawn = laneCover(gp, vec2(0.0, -392.0), vec2(90.0, 5.0));
   float spawnB = laneCover(gp, vec2(0.0, 392.0), vec2(90.0, 5.0));
-  diffuseColor.rgb = blendLane(diffuseColor.rgb, uLaneMid, mid * 0.72);
   diffuseColor.rgb = blendLane(diffuseColor.rgb, uLaneA, laneA * 0.66);
   diffuseColor.rgb = blendLane(diffuseColor.rgb, uLaneB, laneB * 0.66);
   diffuseColor.rgb = blendLane(diffuseColor.rgb, uLaneSpawn, spawn * 0.70);
@@ -127,7 +125,7 @@ vec3 blendLane(vec3 base, vec3 laneSrgb, float cover) {
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'ground-lanes-v2';
+  mat.customProgramCacheKey = () => 'ground-lanes-v3';
   return mat;
 }
 

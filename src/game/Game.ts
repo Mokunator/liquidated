@@ -35,6 +35,7 @@ import {
   type ArmorId,
   type Cosmetics,
   type HeadgearId,
+  type ChatMsg,
   type PlayerProfile,
   type ServerMsg,
   type SnapshotMsg,
@@ -124,6 +125,8 @@ export class Game {
   private needSpawnSync = false;
   private netReload = false;
   private demoMatch = false;
+  private chatLines: ChatMsg[] = [];
+  private enteredLive = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
@@ -265,8 +268,51 @@ export class Game {
     this.hud.setMatchEnd(false, '', '');
     this.hud.setMenuVisible(true);
     this.hud.setSpectator(false, '', '', false);
+    this.chatLines = [];
+    this.enteredLive = false;
     if (document.pointerLockElement) document.exitPointerLock();
+    this.syncPrematchUi();
     this.syncMobileUi();
+  }
+
+  private syncPrematchUi(): void {
+    const root = document.getElementById('prematch');
+    const show = this.inPrematch();
+    root?.classList.toggle('hidden', !show);
+    if (!show) return;
+    const status = document.getElementById('prematch-status');
+    const count = document.getElementById('prematch-count');
+    const roster = document.getElementById('prematch-roster');
+    const phase = this.lastSnap?.phase ?? this.phase;
+    const humans = this.lastSnap?.humans ?? 0;
+    if (status) {
+      status.textContent =
+        phase === 'countdown'
+          ? 'MATCH STARTING'
+          : humans < 2
+            ? `WAITING FOR PLAYERS  ${humans}/6`
+            : `LOBBY  ${humans}/6`;
+    }
+    if (count) {
+      const secs = Math.max(0, Math.ceil(this.lastSnap?.phaseTime ?? 0));
+      count.textContent = String(secs);
+      count.classList.toggle('hidden', phase !== 'countdown');
+    }
+    if (roster) {
+      const players = this.lastSnap?.lobby ?? [];
+      roster.innerHTML = Array.from({ length: 6 }, (_, i) => {
+        const p = players[i];
+        if (!p) return `<div class="slot empty">OPEN SLOT</div>`;
+        return `<div class="slot ${p.team}"><b>${p.name}</b><span>${p.team.toUpperCase()}</span></div>`;
+      }).join('');
+    }
+    const log = document.getElementById('chat-log');
+    if (log) {
+      log.innerHTML = this.chatLines
+        .map((line) => `<div class="${line.team}"><b>${line.name}</b> ${escapeHtml(line.text)}</div>`)
+        .join('');
+      log.scrollTop = log.scrollHeight;
+    }
   }
 
   private onResize = (): void => {
@@ -277,7 +323,7 @@ export class Game {
   };
 
   private onPointerLock = (): void => {
-    if (this.mobile) return;
+    if (this.mobile || this.inPrematch()) return;
     const buyOpen = !document.getElementById('buy-menu')?.classList.contains('hidden');
     if (!this.input.pointerLocked && this.started && this.phase !== 'match' && !buyOpen && this.mode === 'play') {
       this.paused = true;
@@ -327,7 +373,7 @@ export class Game {
   private applyLook(dt: number): void {
     this.viewLookDX = 0;
     this.viewLookDY = 0;
-    if (this.mode === 'lobby' || this.spectating) return;
+    if (this.mode === 'lobby' || this.spectating || this.inPrematch()) return;
     if (!this.input.lookActive || !this.player.alive) return;
     const look = this.input.consumeLook();
     this.viewLookDX = look.dx;
@@ -382,7 +428,7 @@ export class Game {
 
   private tick(dt: number): void {
     this.simTime += dt;
-    if (this.mode === 'lobby') return;
+    if (this.mode === 'lobby' || this.inPrematch()) return;
     if (this.inOnlineSession()) {
       this.tickOnline(dt);
       return;
@@ -888,14 +934,26 @@ export class Game {
   }
 
   private render(dt: number, alpha: number): void {
-    document.body.classList.toggle('lobby', this.mode === 'lobby');
+    document.body.classList.toggle('lobby', this.mode === 'lobby' || this.inPrematch());
+    document.body.classList.toggle('prematch', this.inPrematch());
     document.body.classList.toggle('spectating', this.spectating);
+    this.syncPrematchUi();
     if (this.mode === 'lobby' || (!this.started && this.phase === 'lobby')) {
+      this.lobby.setRoster(null);
       this.lobby.setLoadout(this.primary, this.accent, this.profile ? this.cosmetics : undefined);
       this.refreshLobbyMeta();
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
       this.hud.setSpectator(false, '', '', false);
+      this.syncPrematchUi();
+      this.syncMobileUi();
+      return;
+    }
+    if (this.inPrematch()) {
+      this.lobby.setRoster(this.lastSnap?.lobby ?? []);
+      this.lobby.update(dt);
+      this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
+      this.syncPrematchUi();
       this.syncMobileUi();
       return;
     }
@@ -1007,6 +1065,14 @@ export class Game {
     });
     document.getElementById('demo-tdm')?.addEventListener('click', () => this.startDemo());
     document.getElementById('spectate-match')?.addEventListener('click', () => this.spectateLive());
+    document.getElementById('chat-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input') as HTMLInputElement | null;
+      const text = input?.value.trim() ?? '';
+      if (!text || !this.net.connected) return;
+      this.net.send({ type: 'chat', text });
+      if (input) input.value = '';
+    });
     document.getElementById('play-again')?.addEventListener('click', () => {
       if (this.demoMatch) this.startDemo();
       else void this.joinFight();
@@ -1505,7 +1571,8 @@ export class Game {
     this.paused = false;
     this.mode = spectate ? 'spectate' : 'play';
     this.spectating = spectate;
-    this.phase = 'live';
+    this.phase = spectate ? 'live' : 'lobby';
+    this.enteredLive = spectate;
     this.needSpawnSync = !spectate;
     this.hud.setMenuVisible(false);
     this.hud.setMatchEnd(false, '', '');
@@ -1514,9 +1581,15 @@ export class Game {
       this.player.applyLoadout(this.primary, this.secondary, this.accent);
       this.view.setWeapon(this.player.weapon);
       this.syncLocalFromSnap();
-      if (!this.mobile) this.input.requestLock();
     }
+    this.syncPrematchUi();
     this.syncMobileUi();
+  }
+
+  private inPrematch(): boolean {
+    if (!this.inOnlineSession() || this.mode !== 'play' || this.queued) return false;
+    const phase = this.lastSnap?.phase ?? this.phase;
+    return phase === 'lobby' || phase === 'countdown';
   }
 
   private inOnlineSession(): boolean {
@@ -1650,7 +1723,7 @@ export class Game {
   }
 
   private flushOnlineInput(): void {
-    if (!this.inOnlineSession() || this.mode !== 'play' || this.queued || this.localSlot < 0) return;
+    if (!this.inOnlineSession() || this.mode !== 'play' || this.queued || this.localSlot < 0 || this.inPrematch()) return;
     const playing =
       this.started &&
       (this.input.pointerLocked || this.mobile) &&
@@ -1691,6 +1764,12 @@ export class Game {
       this.beginOnline(msg.queued);
       return;
     }
+    if (msg.type === 'chat') {
+      this.chatLines.push(msg);
+      if (this.chatLines.length > 40) this.chatLines.shift();
+      this.syncPrematchUi();
+      return;
+    }
     if (msg.type === 'snapshot') {
       this.lastSnap = msg;
       if (this.inOnlineSession()) {
@@ -1705,7 +1784,16 @@ export class Game {
     this.phaseTime = snap.phaseTime;
     this.scoreEmerald = snap.scoreEmerald;
     this.scoreCrimson = snap.scoreCrimson;
-    if (this.started) this.phase = snap.phase === 'match' ? 'match' : 'live';
+    if (this.started) this.phase = snap.phase;
+    const liveNow = snap.phase === 'live' || snap.phase === 'match';
+    if (liveNow && !this.enteredLive && this.mode === 'play' && !this.queued) {
+      this.enteredLive = true;
+      this.needSpawnSync = true;
+      this.syncLocalFromSnap();
+      if (!this.mobile) this.input.requestLock();
+    }
+    if (!liveNow) this.enteredLive = false;
+    for (const bot of this.bots) bot.active = false;
     for (const fighter of snap.fighters) {
       const bot = this.bots[fighter.id];
       if (!bot) continue;
@@ -1953,4 +2041,8 @@ export class Game {
       }),
     };
   }
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
 }

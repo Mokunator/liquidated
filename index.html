@@ -65,7 +65,7 @@
           <span id="score-bot">0</span>
           <span class="team-cr">CRIMSON</span>
         </div>
-        <div id="alive-line">FIRST TO 25</div>
+        <div id="alive-line">FIRST TO 10</div>
         <div id="round-line" class="hidden">LIVE <span id="round-phase">0</span></div>
       </div>
       <button id="buy-btn" type="button">LOADOUT [B]</button>
@@ -265,6 +265,20 @@
           <button id="demo-tdm" class="ghost" type="button">DEMO</button>
           <button id="spectate-match" class="ghost" type="button">SPECTATE LIVE</button>
         </div>
+      </div>
+    </div>
+    <div id="prematch" class="hidden">
+      <div class="prematch-top">
+        <div id="prematch-status">WAITING FOR PLAYERS</div>
+        <div id="prematch-count" class="hidden">10</div>
+      </div>
+      <div id="prematch-roster" class="prematch-roster"></div>
+      <div class="prematch-chat">
+        <div id="chat-log" class="chat-log"></div>
+        <form id="chat-form">
+          <input id="chat-input" maxlength="120" placeholder="Chat with the lobby" autocomplete="off" />
+          <button type="submit">SEND</button>
+        </form>
       </div>
     </div>
     <div id="creator" class="hidden">

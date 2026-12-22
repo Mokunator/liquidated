@@ -93,10 +93,18 @@ export interface KillFeedEvent {
 
 export type GameEvent = ShotEvent | HitEvent | KillFeedEvent;
 
+export interface LobbyPlayer {
+  slot: number;
+  name: string;
+  team: TeamId;
+  cosmetics: Cosmetics;
+  primary: WeaponId;
+}
+
 export interface SnapshotMsg {
   type: 'snapshot';
   t: number;
-  phase: 'live' | 'match';
+  phase: 'lobby' | 'countdown' | 'live' | 'match';
   phaseTime: number;
   scoreEmerald: number;
   scoreCrimson: number;
@@ -104,7 +112,16 @@ export interface SnapshotMsg {
   humans: number;
   queue: number;
   fighters: FighterSnap[];
+  lobby: LobbyPlayer[];
   events: GameEvent[];
+}
+
+export interface ChatMsg {
+  type: 'chat';
+  name: string;
+  team: TeamId;
+  text: string;
+  t: number;
 }
 
 export interface InputMsg {
@@ -140,7 +157,7 @@ export interface ErrorMsg {
   message: string;
 }
 
-export type ServerMsg = SnapshotMsg | WelcomeMsg | JoinedMsg | ErrorMsg | { type: 'status'; online: number; humans: number; queue: number; scoreEmerald: number; scoreCrimson: number; phaseTime: number };
+export type ServerMsg = SnapshotMsg | WelcomeMsg | JoinedMsg | ChatMsg | ErrorMsg | { type: 'status'; online: number; humans: number; queue: number; scoreEmerald: number; scoreCrimson: number; phaseTime: number };
 
 export const DEFAULT_COSMETICS: Cosmetics = {
   visor: 'emerald',

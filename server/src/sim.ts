@@ -1,6 +1,6 @@
 import { Bot, type EnemyRef } from '../../src/game/bots.ts';
 import { makeRayHit, raycastWorld } from '../../src/game/collision.ts';
-import { MAP_HALF, MATCH_TIME, SCORE_TO_WIN, STAND_EYE } from '../../src/game/constants.ts';
+import { LOBBY_COUNTDOWN, LOBBY_MIN_PLAYERS, MATCH_TIME, SCORE_TO_WIN, STAND_EYE } from '../../src/game/constants.ts';
 
 const SERVER_DT = 1 / 40;
 import { makeActorHit, raycastActor } from '../../src/game/hitboxes.ts';
@@ -10,11 +10,11 @@ import { Player } from '../../src/game/player.ts';
 import type { TeamId, WeaponId } from '../../src/game/types.ts';
 import { hitMultiplier, weaponSpread, WEAPONS } from '../../src/game/weapons.ts';
 import {
-  DEFAULT_COSMETICS,
   type Cosmetics,
   type FighterSnap,
   type GameEvent,
   type InputMsg,
+  type LobbyPlayer,
   type SnapshotMsg,
 } from '../../src/net/protocol.ts';
 import { addStats } from './db.ts';
@@ -50,8 +50,8 @@ interface Slot {
 export class ArenaSim {
   readonly brushes = buildBrushes();
   readonly nav = buildWaypoints();
-  phase: 'live' | 'match' = 'live';
-  phaseTime = MATCH_TIME;
+  phase: 'lobby' | 'countdown' | 'live' | 'match' = 'lobby';
+  phaseTime = 0;
   scoreEmerald = 0;
   scoreCrimson = 0;
   private slots: Slot[] = [];
@@ -61,12 +61,10 @@ export class ArenaSim {
 
   constructor() {
     for (let i = 0; i < 6; i++) {
-      const bot = new Bot(i);
-      bot.spawn(this.brushes);
       this.slots.push({
         id: i,
         team: i < 3 ? 'emerald' : 'crimson',
-        bot,
+        bot: null,
         human: null,
       });
     }
@@ -94,7 +92,7 @@ export class ArenaSim {
     this.queue = this.queue.filter((w) => w !== wallet);
     const player = new Player();
     player.applyLoadout(primary, secondary, 0x00e676);
-    this.spawnHuman(player, slot);
+    if (this.phase === 'live') this.spawnHuman(player, slot);
     slot.bot = null;
     slot.human = {
       wallet,
@@ -117,9 +115,13 @@ export class ArenaSim {
     const slot = this.slots.find((s) => s.human?.wallet === wallet);
     if (!slot) return;
     slot.human = null;
-    const bot = new Bot(slot.id);
-    bot.spawn(this.brushes);
-    slot.bot = bot;
+    slot.bot = null;
+    if (this.humans() === 0) {
+      this.phase = 'lobby';
+      this.phaseTime = 0;
+      this.scoreEmerald = 0;
+      this.scoreCrimson = 0;
+    }
   }
 
   setInput(wallet: string, input: InputMsg): void {
@@ -139,22 +141,63 @@ export class ArenaSim {
       if (this.matchReset <= 0) this.resetMatch();
       return;
     }
+    if (this.phase === 'lobby' || this.phase === 'countdown') {
+      this.tickLobby();
+      return;
+    }
     this.phaseTime -= SERVER_DT;
     for (const slot of this.slots) {
       if (slot.human) this.tickHuman(slot);
     }
-    for (const slot of this.slots) {
-      if (!slot.bot) continue;
-      const bot = slot.bot;
-      if (!bot.alive && bot.respawn <= 0) bot.spawn(this.brushes);
-      bot.frozen = false;
-      const shot = bot.tick(SERVER_DT, this.brushes, this.nav.points, this.nav.edges, this.enemiesFor(bot.team, slot.id), this.botList());
-      bot.resolveCrowd(this.botList(), this.enemiesFor(bot.team, slot.id), this.brushes);
-      if (shot) this.resolveShot(slot.id, shot.originX, shot.originY, shot.originZ, shot.dirX, shot.dirY, shot.dirZ, bot.weapon === 'pistol' ? 16 : 14, WEAPONS[bot.weapon].name, false);
-      if (Math.abs(bot.pos.x) > MAP_HALF + 40 || Math.abs(bot.pos.z) > MAP_HALF + 40) bot.spawn(this.brushes);
-    }
     if (this.scoreEmerald >= SCORE_TO_WIN || this.scoreCrimson >= SCORE_TO_WIN || this.phaseTime <= 0) {
       this.endMatch();
+    }
+  }
+
+  teamOf(wallet: string): TeamId | null {
+    return this.slots.find((s) => s.human?.wallet === wallet)?.team ?? null;
+  }
+
+  lobbyRoster(): LobbyPlayer[] {
+    return this.slots
+      .filter((slot) => slot.human)
+      .map((slot) => ({
+        slot: slot.id,
+        name: slot.human!.name,
+        team: slot.team,
+        cosmetics: slot.human!.cosmetics,
+        primary: slot.human!.primary,
+      }));
+  }
+
+  private tickLobby(): void {
+    const ready = this.humans() >= LOBBY_MIN_PLAYERS;
+    if (!ready) {
+      this.phase = 'lobby';
+      this.phaseTime = 0;
+      return;
+    }
+    if (this.phase === 'lobby') {
+      this.phase = 'countdown';
+      this.phaseTime = LOBBY_COUNTDOWN;
+      return;
+    }
+    this.phaseTime -= SERVER_DT;
+    if (this.phaseTime <= 0) this.startLive();
+  }
+
+  private startLive(): void {
+    this.phase = 'live';
+    this.phaseTime = MATCH_TIME;
+    this.scoreEmerald = 0;
+    this.scoreCrimson = 0;
+    for (const slot of this.slots) {
+      if (!slot.human) continue;
+      slot.human.kills = 0;
+      slot.human.deaths = 0;
+      slot.human.headshots = 0;
+      slot.human.player.applyLoadout(slot.human.primary, slot.human.secondary, 0x00e676);
+      this.spawnHuman(slot.human.player, slot);
     }
   }
 
@@ -171,7 +214,8 @@ export class ArenaSim {
       online,
       humans: this.humans(),
       queue: this.queue.length,
-      fighters: this.slots.map((slot) => this.snapSlot(slot)),
+      fighters: this.slots.filter((slot) => slot.human).map((slot) => this.snapSlot(slot)),
+      lobby: this.lobbyRoster(),
       events,
     };
   }
@@ -326,23 +370,15 @@ export class ArenaSim {
   }
 
   private resetMatch(): void {
-    this.phase = 'live';
-    this.phaseTime = MATCH_TIME;
+    this.phase = 'lobby';
+    this.phaseTime = 0;
     this.scoreEmerald = 0;
     this.scoreCrimson = 0;
     for (const slot of this.slots) {
-      if (slot.human) {
-        slot.human.kills = 0;
-        slot.human.deaths = 0;
-        slot.human.headshots = 0;
-        slot.human.player.applyLoadout(slot.human.primary, slot.human.secondary, 0x00e676);
-        this.spawnHuman(slot.human.player, slot);
-      } else if (slot.bot) {
-        slot.bot.kills = 0;
-        slot.bot.deaths = 0;
-        slot.bot.headshots = 0;
-        slot.bot.spawn(this.brushes);
-      }
+      if (!slot.human) continue;
+      slot.human.kills = 0;
+      slot.human.deaths = 0;
+      slot.human.headshots = 0;
     }
   }
 
@@ -420,36 +456,7 @@ export class ArenaSim {
         cosmetics: slot.human.cosmetics,
       };
     }
-    const bot = slot.bot!;
-    return {
-      id: slot.id,
-      kind: 'bot',
-      name: bot.name,
-      team: bot.team,
-      x: bot.pos.x,
-      y: bot.pos.y,
-      z: bot.pos.z,
-      yaw: bot.yaw,
-      pitch: bot.pitch,
-      vx: bot.vel.x,
-      vy: bot.vel.y,
-      vz: bot.vel.z,
-      health: bot.health,
-      armor: bot.armor,
-      alive: bot.alive,
-      onGround: bot.onGround,
-      crouching: false,
-      weapon: bot.weapon,
-      mag: bot.mag,
-      reserve: 90,
-      reload: bot.reload,
-      height: bot.height,
-      eye: STAND_EYE,
-      kills: bot.kills,
-      deaths: bot.deaths,
-      headshots: bot.headshots,
-      cosmetics: { ...DEFAULT_COSMETICS, visor: bot.team === 'emerald' ? 'emerald' : 'crimson' },
-    };
+    throw new Error('PVP snapshot requires a human slot');
   }
 }
 
