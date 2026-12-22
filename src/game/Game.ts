@@ -289,8 +289,8 @@ export class Game {
       status.textContent =
         phase === 'countdown'
           ? 'MATCH STARTING'
-          : humans < 2
-            ? `WAITING FOR PLAYERS  ${humans}/6`
+          : humans < 3
+            ? `WAITING FOR 3+ PLAYERS  ${humans}/6`
             : `LOBBY  ${humans}/6`;
     }
     if (count) {

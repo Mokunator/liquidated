@@ -107,6 +107,13 @@ export class ArenaSim {
       deaths: 0,
       headshots: 0,
     };
+    if (this.phase === 'lobby' || this.phase === 'countdown') {
+      if (this.humans() >= 6) this.startLive();
+      else if (this.humans() >= LOBBY_MIN_PLAYERS) {
+        this.phase = 'countdown';
+        this.phaseTime = LOBBY_COUNTDOWN;
+      }
+    }
     return { slot: slot.id, queued: false };
   }
 
@@ -121,6 +128,9 @@ export class ArenaSim {
       this.phaseTime = 0;
       this.scoreEmerald = 0;
       this.scoreCrimson = 0;
+    } else if ((this.phase === 'lobby' || this.phase === 'countdown') && this.humans() < LOBBY_MIN_PLAYERS) {
+      this.phase = 'lobby';
+      this.phaseTime = 0;
     }
   }
 
@@ -171,10 +181,13 @@ export class ArenaSim {
   }
 
   private tickLobby(): void {
-    const ready = this.humans() >= LOBBY_MIN_PLAYERS;
-    if (!ready) {
+    if (this.humans() < LOBBY_MIN_PLAYERS) {
       this.phase = 'lobby';
       this.phaseTime = 0;
+      return;
+    }
+    if (this.humans() >= 6) {
+      this.startLive();
       return;
     }
     if (this.phase === 'lobby') {
