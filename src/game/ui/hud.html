@@ -35,6 +35,7 @@
         <span class="hostiles"><svg class="icon"><use href="#i-target"/></svg><span id="score-bot"></span><span class="hostile-label">Hostiles</span></span>
       </div>
       <div class="match-points">Score <b id="score-you">0</b><span id="level-hud"></span><span id="risk-hud" class="hidden">Hardcore</span></div>
+      <div class="match-points practice-label"><b>Practice</b> Local vs bots · Unscored</div>
       <div id="round-banner" class="hidden">
         <span id="wave-earned"></span>
         <div class="callout-sub" id="wave-reward"></div>
@@ -52,18 +53,42 @@
         <tbody id="sb-body"></tbody>
       </table>
     </div>
+    <div id="tdm-hud">
+      <div id="tdm-scores">
+        <span class="tdm-team emerald"><span class="tdm-you">You</span> Emerald <b id="tdm-emerald">0</b></span>
+        <span id="tdm-clock" role="timer">5:00</span>
+        <span class="tdm-team crimson"><b id="tdm-crimson">0</b> Crimson <span class="tdm-you">You</span></span>
+      </div>
+      <div id="tdm-network"></div>
+      <button id="tdm-toggle" class="hidden" type="button" aria-controls="tdm-board" aria-expanded="false">Scores</button>
+      <div id="tdm-alerts">
+        <span id="tdm-phase" role="status"></span>
+        <span id="tdm-life" role="timer"></span>
+      </div>
+      <section id="tdm-board" class="glass hidden" aria-labelledby="tdm-title">
+        <header>
+          <h2 id="tdm-title" role="status">Team Deathmatch</h2>
+          <span id="tdm-detail"></span>
+        </header>
+        <table>
+          <thead><tr><th>Player</th><th>Team</th><th>K</th><th>D</th><th>HS</th><th>Status</th></tr></thead>
+          <tbody id="tdm-body"></tbody>
+        </table>
+      </section>
+    </div>
   </div>
   <div id="pause-menu" class="overlay hidden">
     <div class="glass modal">
-      <div class="kicker"><i class="bars"></i> The Gauntlet</div>
-      <h2>Paused</h2>
-      <button id="pause-resume" class="cta">Resume <svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <div class="kicker"><i class="bars"></i><span id="pause-mode">The Gauntlet</span></div>
+      <h2 id="pause-title">Paused</h2>
+      <p id="tdm-pause-note" class="note">The match continues while this menu is open.</p>
+      <button id="pause-resume" class="cta"><span id="pause-action">Resume</span><svg class="icon"><use href="#i-chevrons"/></svg></button>
       <button id="pause-exit" class="outline">Exit to lobby</button>
     </div>
   </div>
   <div id="match-end" class="overlay hidden">
     <div class="glass modal">
-      <div class="kicker"><i class="bars"></i>Run complete</div>
+      <div class="kicker"><i class="bars"></i><span id="end-mode">Run complete</span></div>
       <h2 id="match-title"></h2>
       <p id="match-score"></p>
       <div id="match-stats"></div>

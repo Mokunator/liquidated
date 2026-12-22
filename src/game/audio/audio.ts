@@ -186,8 +186,15 @@ export class GameAudio {
 
   setMusicPaused(paused: boolean): void {
     if (!this.context || this.context.state === 'closed') return;
-    if (paused) void this.context.suspend();
-    else void this.context.resume();
+    if (paused) void this.context.suspend().catch(() => {});
+    else this.resumeIfInterrupted();
+  }
+
+  resumeIfInterrupted(): void {
+    const ctx = this.context;
+    // WebKit also reports "interrupted" after an app switch. Retry on the
+    // next gameplay gesture if the device still requires activation.
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
   }
 
   stopMusic(): void {

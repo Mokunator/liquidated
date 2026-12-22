@@ -1,14 +1,15 @@
 <main id="landing" class="viewport">
   <div class="entry">
-    <div class="kicker"><img alt="" src="/logo.png"> Wave survival FPS</div>
+    <div class="kicker"><img alt="" src="/logo.png"> Team Deathmatch</div>
     <h1>LIQUIDATED<span>.</span></h1>
-    <p>Fight through endless waves solo.<br>Multiplayer coming soon.</p>
-    <div id="land-auth" class="hidden">
-      <button class="cta" id="play-guest">Play as guest<svg class="icon"><use href="#i-chevrons"/></svg></button>
-      <button class="outline" id="connect-wallet">Connect Phantom<svg class="icon"><use href="#i-up-right"/></svg></button>
+    <p>5-minute rounds · Up to <strong>4v4</strong></p>
+    <div id="land-auth">
+      <button class="cta" id="land-join" aria-describedby="land-region"><span>Join</span><svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <small class="region" id="land-region">Finding region…</small>
+      <button class="outline" id="land-play">Lobby &amp; solo play<svg class="icon"><use href="#i-arrow"/></svg></button>
+      <button class="text-link" id="connect-wallet">Connect Phantom</button>
     </div>
-    <a class="cta hidden" id="land-play" href="/play">Play<svg class="icon"><use href="#i-chevrons"/></svg></a>
-    <p role="status" id="land-status">Connecting…</p>
+    <p role="status" id="land-status"></p>
   </div>
   <a class="social" href="https://x.com/liquidated_game" target="_blank" rel="noopener noreferrer" aria-label="LIQUIDATED on X">
     <svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.98 6.82H1.66l7.73-8.84L1.25 2.25h6.83l4.7 6.22zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg>
@@ -36,23 +37,35 @@
   </header>
   <section class="tab-panel" data-panel="play">
     <div class="mission edge edge-left">
-      <div class="kicker"><i class="bars"></i>Solo survival</div>
-      <h2 class="hero">The Gauntlet</h2>
-      <p class="mission-copy">Survive endless waves. <strong>+20 HP</strong> per kill.</p>
-      <div class="map-card">
-        <div>
-          <span class="map-k"><svg class="icon"><use href="#i-map"/></svg> Arena</span>
-          <b id="arena-label"></b>
-        </div>
-        <svg class="icon down"><use href="#i-down"/></svg>
-        <select aria-label="Select arena" id="map-select"></select>
+      <p id="play-status" class="note" role="status"></p>
+      <div id="play-tdm">
+        <div class="kicker"><i class="bars"></i>Multiplayer</div>
+        <h2 class="hero">Team Deathmatch</h2>
+        <p class="mission-copy">5-minute rounds · Up to <strong>4v4</strong></p>
+        <button id="play-join" class="cta" type="button" aria-describedby="play-region" disabled>Join<svg class="icon"><use href="#i-chevrons"/></svg></button>
+        <small class="region" id="play-region">Finding region…</small>
+        <button id="practice" class="outline" type="button" disabled>Practice vs bots <small>Local · Unscored</small></button>
+        <button id="show-gauntlet" class="outline" type="button" aria-controls="play-solo">The Gauntlet <small>Solo waves</small></button>
       </div>
-      <label class="risk">
-        <svg class="icon"><use href="#i-risk"/></svg>
-        <span><b>Hardcore</b><small>50 HP max · 10× kill score</small></span>
-        <input id="hardcore" type="checkbox" role="switch">
-      </label>
-      <button id="deploy" class="cta" type="button" disabled>Deploy<svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <div id="play-solo" class="hidden">
+        <button class="kicker" data-tab="play" type="button"><svg class="icon"><use href="#i-arrow"/></svg>Back to multiplayer</button>
+        <h2 class="hero">The Gauntlet</h2>
+        <p class="mission-copy">Endless solo waves. <strong>+20 HP</strong> per kill.</p>
+        <div class="map-card">
+          <div>
+            <span class="map-k"><svg class="icon"><use href="#i-map"/></svg> Arena</span>
+            <b id="arena-label"></b>
+          </div>
+          <svg class="icon down"><use href="#i-down"/></svg>
+          <select aria-label="Select Gauntlet arena" id="map-select"></select>
+        </div>
+        <label class="risk">
+          <svg class="icon"><use href="#i-risk"/></svg>
+          <span><b>Hardcore</b><small>50 HP max · 10× kill score</small></span>
+          <input id="hardcore" type="checkbox" role="switch">
+        </label>
+        <button id="deploy" class="cta" type="button" disabled>Deploy<svg class="icon"><use href="#i-chevrons"/></svg></button>
+      </div>
     </div>
     <aside class="intel edge edge-right">
       <button class="glass summary" data-tab="profile" aria-label="View career">
@@ -110,6 +123,7 @@
     <div class="glass drawer edge edge-left">
       <div class="kicker"><i class="bars"></i>Career</div>
       <h2 id="player-callsign"></h2>
+      <button id="change-callsign" data-tab="creator" class="text-link">Change callsign</button>
       <div class="rank-line"><svg class="rank"><use href="#i-rank"/></svg><div><small id="profile-level"></small><b id="profile-rank"></b></div></div>
       <div class="profile-grid">
         <div>Kills<b id="profile-kills"></b></div><div>Deaths<b id="profile-deaths"></b></div>
@@ -124,6 +138,14 @@
     <div class="glass drawer edge edge-left">
       <div class="kicker"><i class="bars"></i> Preferences</div>
       <h2>Settings</h2>
+      <label class="setting">Graphics
+        <select id="quality">
+          <option value="auto">Auto</option>
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
       <label class="setting desktop-only">Mouse sensitivity <output id="sens-val"></output>
         <input id="sens" type="range" min="0.2" max="4" step="0.05" value="1.15"></label>
       <label class="setting touch-only">Look sensitivity <output id="look-sens-val"></output>
@@ -151,13 +173,14 @@
 
   <section id="creator" class="hidden">
     <form id="creator-form" class="glass drawer edge edge-right wide">
-      <div class="kicker"><i class="bars"></i>First deployment</div>
-      <h2>Create your agent</h2>
+      <div class="kicker"><i class="bars"></i>Agent setup</div>
+      <h2 id="creator-title">Create your agent</h2>
       <label class="choice-label" for="creator-callsign">Callsign</label>
       <input id="creator-callsign" type="text" maxlength="16" minlength="3" pattern="[a-zA-Z0-9]{3,16}" placeholder="Your callsign" autocomplete="off" autocapitalize="off" spellcheck="false" required>
       <div id="creator-callsign-status" class="note" role="status">3–16 letters or numbers</div>
       <div id="creator-style" class="styles"></div>
-      <button id="creator-save" class="cta" disabled>Enter lobby <svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <button id="creator-save" class="cta" disabled><span id="creator-submit">Enter lobby</span><svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <button id="cancel-rename" class="text-link hidden" type="button" data-tab="profile">Cancel</button>
     </form>
   </section>
 </main>
@@ -185,6 +208,13 @@
     <button type="button" data-headgear="cyber">Cyber</button>
   </div>
 </template>
+<div id="room-status" class="overlay hidden" role="status">
+  <section class="glass modal">
+    <div class="kicker"><i class="bars"></i>Team Deathmatch</div>
+    <p id="room-message"></p>
+    <button id="room-cancel" class="outline" type="button">Return to lobby</button>
+  </section>
+</div>
 <div id="rotate-prompt" class="overlay hidden">
   <h2>Rotate to landscape</h2><p>Turn your phone sideways to play.</p>
   <button id="rotate-cancel" class="outline">Exit to lobby</button>

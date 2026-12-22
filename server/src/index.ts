@@ -6,8 +6,12 @@ import type { ArmorId, Cosmetics, HeadgearId, VisorId } from '../../src/net/prot
 import { mergeProgress } from '../../src/game/persistence/progression.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
 import { addStats, callsignTaken, createGuestWallet, getProfile, isGuestWallet, listLeaderboard, saveLeaderboard, saveProfile } from './db.ts';
+import { attachArena } from './arena.ts';
+import { Tickets } from './tickets.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
+const region = process.env.ARENA_REGION || 'local';
+const tickets = new Tickets(process.env.ARENA_SECRET);
 const DIST = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'dist');
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -101,6 +105,13 @@ const server = createServer(async (req, res) => {
       json(res, 200, { token, wallet, profile: getProfile(wallet), guest: true });
       return;
     }
+    if (req.method === 'POST' && url.pathname === '/arena/ticket') {
+      const body = await readBody(req);
+      const wallet = walletFromToken(String(body.token ?? ''));
+      const profile = wallet && getProfile(wallet);
+      if (!profile || body.region !== region) return json(res, 401, { error: 'Valid session and region required' });
+      return json(res, 200, { ticket: tickets.issue(profile, region) });
+    }
     if (req.method === 'GET' && url.pathname === '/profile') {
       const token = url.searchParams.get('token') ?? '';
       const wallet = walletFromToken(token);
@@ -190,9 +201,28 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`LIQUIDATED ledger listening on ${PORT}`);
+function allowedOrigin(origin?: string, host?: string): boolean {
+  if (!origin) return true;
+  try {
+    const url = new URL(origin);
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]') return true;
+    if (host && url.host === host) return true;
+    return (process.env.ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).includes(url.origin);
+  } catch {
+    return false;
+  }
+}
+
+const stopArena = attachArena(server, {
+  region,
+  allowed: allowedOrigin,
+  authenticate: ticket => tickets.redeem(ticket, region),
+  report: report => setImmediate(() => {
+    for (const stats of report.players) addStats(stats.wallet, { ...stats, matches: 1 });
+  }),
 });
+server.once('close', stopArena);
+server.listen(PORT, () => console.log(`LIQUIDATED ledger and ${region} arena listening on ${PORT}`));
 
 function serveStatic(pathname: string, res: ServerResponse): boolean {
   if (!existsSync(DIST)) return false;

@@ -54,16 +54,17 @@ export class FireControl {
     this.ctx.view.setReload(0);
   }
 
-  look(dt: number): void {
+  look(dt: number, assistBots = true): void {
     const { input, player, bots, brushes } = this.ctx;
     this.lookX = input.mouseDX + input.lookDX;
     this.lookY = input.mouseDY + input.lookDY;
+    if (!this.lookX && !this.lookY && (!assistBots || !input.mobile || !input.aimAssist || player.speed < 20)) return;
     input.consumeMouse();
     const scale = (input.mobile ? input.lookSensitivity * 0.42 : input.sensitivity * MOUSE_YAW) * DEG2RAD;
     player.yaw -= this.lookX * scale;
     player.pitch -= this.lookY * scale;
     player.pitch = clamp(player.pitch, -89 * DEG2RAD, 89 * DEG2RAD);
-    if (!input.mobile || !input.aimAssist || (!this.lookX && !this.lookY && player.speed < 20)) return;
+    if (!assistBots || !input.mobile || !input.aimAssist) return;
     const { x, z } = player.pos;
     const y = player.pos.y + player.eye;
     lookDir(player.yaw, player.pitch, this.direction);

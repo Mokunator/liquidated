@@ -8,6 +8,8 @@ import type { LobbyScene } from './lobby.ts';
 export function weaponCard(id: WeaponId, compact = false): HTMLButtonElement {
   const button = document.createElement('button');
   const image = new Image();
+  image.loading = 'lazy';
+  image.decoding = 'async';
   image.src = `/previews/${id}.png`;
   image.alt = '';
   image.draggable = false;
@@ -71,8 +73,8 @@ export class Armory {
     document.getElementById('gun-class')!.textContent = blade ? 'Slot 3 · Melee' :
       `Slot ${d.slot} · ${d.slot === 1 ? 'Primary' : 'Sidearm'}`;
     document.getElementById('gun-title')!.textContent = d.name;
-    document.getElementById('gun-data')!.textContent = blade ? 'Free · Close quarters' :
-      `${credits(d.price)}  /  ${d.magSize} rounds  /  ${d.automatic ? 'Auto' : 'Semi'}`;
+    document.getElementById('gun-data')!.textContent = blade ? 'Melee · Close quarters' :
+      `${d.magSize} rounds  /  ${d.automatic ? 'Auto' : 'Semi'}`;
     const rpm = Math.round(60 / d.fireInterval);
     const kick = d.pattern.reduce((sum, p) => sum + Math.hypot(p.p, p.y), 0) / d.pattern.length;
     const control = Math.max(0, 100 - Math.round(380 * d.punchScale * kick / d.recoilRecovery));
@@ -82,9 +84,10 @@ export class Armory {
     this.setStat(3, `${d.maxSpeed} u/s`, d.maxSpeed / WEAPONS.knife.maxSpeed);
     const wave = unlockWaveFor(id);
     document.getElementById('gun-note')!.textContent = wave
-      ? `Buy in a run or clear wave ${wave} to unlock.`
+      ? `Free in Team Deathmatch. Gauntlet: ${credits(d.price)} or clear wave ${wave}.`
       : 'Available free on every deployment.';
-    this.show.textContent = id === this.account.showcase ? 'View on agent' : 'Show on agent';
+    const equipped = blade || id === this.account.primary || id === this.account.secondary;
+    this.show.textContent = equipped ? 'View on agent' : 'Equip for PvP';
     this.revealSelection();
   }
 

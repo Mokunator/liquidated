@@ -1,4 +1,3 @@
-import { bindLanding } from '../../landing.ts';
 import type { Cosmetics } from '../../net/protocol.ts';
 import { clearStoredSession, truncateWallet } from '../../net/wallet.ts';
 import type { GameAudio } from '../audio/audio.ts';
@@ -20,6 +19,8 @@ export class Menus {
   private readonly signal: AbortSignal;
   private readonly armory: Armory;
   private readonly root = document.getElementById('menu')!;
+  private readonly join = document.querySelector<HTMLButtonElement>('#play-join')!;
+  private readonly practice = document.querySelector<HTMLButtonElement>('#practice')!;
   private readonly deploy = document.querySelector<HTMLButtonElement>('#deploy')!;
   readonly hardcore = document.querySelector<HTMLInputElement>('#hardcore')!;
   private readonly creator = document.getElementById('creator')!;
@@ -29,17 +30,39 @@ export class Menus {
   autoFire = false;
   fov = 90;
 
-  constructor(account: Account, lobby: LobbyScene, input: Input, audio: GameAudio, signal: AbortSignal) {
+  constructor(
+    account: Account, lobby: LobbyScene, input: Input, audio: GameAudio, signal: AbortSignal,
+    actions: { arm(): void; join(): void; practice(): void; quality(value: string): void },
+  ) {
     this.account = account;
     this.lobby = lobby;
     this.signal = signal;
     const maps = document.querySelector<HTMLSelectElement>('#map-select')!;
     for (const [id, name] of Object.entries(ARENAS)) maps.add(new Option(name, id));
+    this.join.addEventListener('click', () => {
+      this.notice('');
+      actions.arm();
+      actions.join();
+    }, { signal });
+    this.practice.addEventListener('click', () => {
+      this.notice('');
+      actions.practice();
+    }, { signal });
+    document.getElementById('show-gauntlet')!.addEventListener('click', () => {
+      this.notice('');
+      this.showSolo(true);
+    }, { signal });
     this.armory = new Armory(account, lobby, () => {
       this.refreshPreview();
       this.show('locker');
     }, signal);
     this.settings(input, audio);
+    const quality = document.querySelector<HTMLSelectElement>('#quality')!;
+    quality.value = localStorage.getItem('liquidated.quality') || 'auto';
+    quality.addEventListener('change', () => {
+      localStorage.setItem('liquidated.quality', quality.value);
+      actions.quality(quality.value);
+    }, { signal });
     this.name.addEventListener('input', () => void this.checkName(), { signal });
     document.getElementById('creator-form')!.addEventListener('submit', e => {
       e.preventDefault();
@@ -69,10 +92,8 @@ export class Menus {
     const layout = new ResizeObserver(() => this.fitStage());
     document.querySelectorAll('#ui, .entry, .topbar, .mission, .drawer, #catalog, .specification').forEach(el => layout.observe(el));
     signal.addEventListener('abort', () => layout.disconnect(), { once: true });
-    if (document.body.classList.contains('landing')) {
-      this.lobby.setScreen('landing');
-      bindLanding(() => void this.restore(), signal);
-    } else void this.restore();
+    if (this.account.sessionToken) this.openLobby();
+    else void this.restore();
   }
 
   private fitStage(): void {
@@ -94,6 +115,15 @@ export class Menus {
     text('arena-label', ARENAS[id]);
   }
 
+  notice(message: string): void {
+    text('play-status', message);
+  }
+
+  private showSolo(solo: boolean): void {
+    document.getElementById('play-tdm')!.classList.toggle('hidden', solo);
+    document.getElementById('play-solo')!.classList.toggle('hidden', !solo);
+  }
+
   private show(screen: Screen): void {
     this.root.dataset.screen = screen;
     this.creator.classList.toggle('hidden', screen !== 'creator');
@@ -106,9 +136,21 @@ export class Menus {
       panel.classList.toggle('hidden', panel.dataset.panel !== screen);
     });
     this.lobby.setScreen(screen);
+    if (screen === 'play') this.showSolo(false);
     if (screen === 'armory') this.armory.inspect();
     if (screen === 'leaderboard') void this.fetchBoard();
     if (screen === 'profile') this.refreshProfile();
+    if (screen === 'creator' && this.account.profile) {
+      text('creator-title', 'Change callsign');
+      text('creator-submit', 'Save callsign');
+      text('creator-callsign-status', '3–16 letters or numbers');
+      document.getElementById('creator-style')!.classList.add('hidden');
+      document.getElementById('cancel-rename')!.classList.remove('hidden');
+      this.name.value = this.account.profile.callsign;
+      this.save.disabled = true;
+      this.name.focus();
+      this.name.select();
+    }
   }
 
   private settings(input: Input, audio: GameAudio): void {
@@ -171,6 +213,15 @@ export class Menus {
     }
   }
 
+  private openLobby(): void {
+    this.root.classList.remove('restoring');
+    document.getElementById('status-live-text')!.classList.add('hidden');
+    this.refreshPreview();
+    this.refreshProfile();
+    this.show(this.account.profile ? 'play' : 'creator');
+    void this.fetchBoard();
+  }
+
   private async restore(): Promise<void> {
     this.root.classList.add('restoring');
     const status = document.getElementById('status-live-text')!;
@@ -178,12 +229,7 @@ export class Menus {
     status.classList.remove('hidden');
     try {
       if (!await this.account.restore() || this.signal.aborted) return;
-      this.root.classList.remove('restoring');
-      status.classList.add('hidden');
-      this.refreshPreview();
-      this.refreshProfile();
-      this.show(this.account.profile ? 'play' : 'creator');
-      void this.fetchBoard();
+      this.openLobby();
     } catch {
       if (this.signal.aborted) return;
       const retry = document.createElement('button');
@@ -197,6 +243,10 @@ export class Menus {
   private async checkName(): Promise<void> {
     const callsign = this.name.value.trim();
     this.save.disabled = true;
+    if (callsign === this.account.profile?.callsign) {
+      text('creator-callsign-status', 'Choose a different callsign');
+      return;
+    }
     if (!/^[A-Za-z0-9]{3,16}$/.test(callsign)) {
       text('creator-callsign-status', '3–16 letters or numbers');
       return;
@@ -214,14 +264,20 @@ export class Menus {
 
   private async create(): Promise<void> {
     if (!/^[A-Za-z0-9]{3,16}$/.test(this.name.value.trim())) return;
+    const renaming = !!this.account.profile;
     this.save.disabled = this.name.disabled = true;
     text('creator-callsign-status', 'Saving agent…');
     try {
       await this.account.create(this.name.value.trim());
       if (this.signal.aborted) return;
-      this.show('play');
-      this.refreshProfile();
-      this.refreshBoard();
+      if (renaming) {
+        this.show('profile');
+        void this.fetchBoard();
+      } else {
+        this.show('play');
+        this.refreshProfile();
+        this.refreshBoard();
+      }
     } catch (err) {
       if (!this.signal.aborted) text('creator-callsign-status', err instanceof Error ? err.message : 'Could not save agent');
     } finally {
@@ -279,7 +335,8 @@ export class Menus {
 
   refreshProfile(): void {
     const profile = this.account.profile;
-    this.deploy.disabled = !profile;
+    this.deploy.disabled = this.practice.disabled = !profile;
+    this.join.disabled = !profile || !this.account.sessionToken;
     if (!profile) return;
     const s = profile.stats;
     text('player-callsign', profile.callsign);

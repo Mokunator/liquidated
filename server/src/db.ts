@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { emptyStats, type PlayerProfile } from '../../src/net/protocol.ts';
+import type { RoundReport } from './sim.ts';
 
 // An isolated data directory lets a local gameplay test use the real ledger
 // without writing synthetic careers to the developer's database.
@@ -14,6 +15,24 @@ mkdirSync(root, { recursive: true });
 
 const db = new DatabaseSync(dbFile);
 db.exec(`
+  PRAGMA busy_timeout = 5000;
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS sessions (
+    digest TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+  CREATE TABLE IF NOT EXISTS arena_leases (
+    region TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    expires INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS arena_reports (
+    id TEXT PRIMARY KEY,
+    region TEXT NOT NULL,
+    recorded INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS users (
     wallet TEXT PRIMARY KEY,
     callsign TEXT NOT NULL,
@@ -116,6 +135,56 @@ function migrateLegacy(): void {
 }
 
 migrateLegacy();
+
+export function storeSession(digest: string, wallet: string, expires: number): void {
+  db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
+  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest, wallet, expires);
+}
+
+export function sessionWallet(digest: string): string | null {
+  const row = db.prepare('SELECT wallet FROM sessions WHERE digest = ? AND expires > ?').get(digest, Date.now());
+  return row ? String(row.wallet) : null;
+}
+
+// One writer on the primary. The lease survives primary restarts, and a late
+// heartbeat or release from the previous owner cannot displace a new owner.
+export function renewLease(region: string, owner: string, duration: number): boolean {
+  const now = Date.now();
+  const changed = db.prepare(`
+    INSERT INTO arena_leases VALUES (?, ?, ?)
+    ON CONFLICT(region) DO UPDATE SET owner=excluded.owner, expires=excluded.expires
+    WHERE arena_leases.owner=excluded.owner OR arena_leases.expires <= ?
+  `).run(region, owner, now + duration, now);
+  return changed.changes === 1;
+}
+
+export function releaseLease(region: string, owner: string): void {
+  db.prepare('DELETE FROM arena_leases WHERE region=? AND owner=?').run(region, owner);
+}
+
+export function leaseOwner(region: string): string | null {
+  const row = db.prepare('SELECT owner FROM arena_leases WHERE region=? AND expires > ?').get(region, Date.now());
+  return row ? String(row.owner) : null;
+}
+
+/** Apply a server result exactly once, including a retry after a lost HTTP
+ * response. PvP never writes a score into the Gauntlet high-score board. */
+export function recordRound(region: string, report: RoundReport): boolean {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const entry = db.prepare('INSERT OR IGNORE INTO arena_reports VALUES (?, ?, ?)').run(report.id, region, Date.now());
+    if (entry.changes) {
+      for (const { wallet, liquidations, deaths, wins, headshots } of report.players) {
+        addStats(wallet, { liquidations, deaths, wins, headshots, matches: 1 });
+      }
+    }
+    db.exec('COMMIT');
+    return entry.changes === 1;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
 
 export function isGuestWallet(wallet: string): boolean {
   return wallet.startsWith('guest_');

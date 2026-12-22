@@ -18,8 +18,10 @@ export interface Arena {
   nav: ReturnType<typeof navigation>;
 }
 
-export const EMERALD_SPAWNS = [{ x: 0, y: 0, z: -510 }, { x: -78, y: 0, z: -528 }, { x: 78, y: 0, z: -528 }];
-export const CRIMSON_SPAWNS = [{ x: 0, y: 0, z: 510 }, { x: -78, y: 0, z: 528 }, { x: 78, y: 0, z: 528 }];
+// All team starts have standing clearance on both maps. The old west Crimson
+// start overlapped the back building in Mirage.
+export const EMERALD_SPAWNS = points([0, -510], [-132, -454], [132, -454], [412, -505], [-390, -485]);
+export const CRIMSON_SPAWNS = points([0, 510], [-132, 454], [132, 454], [-412, 505], [332, 470]);
 export const PLAYER_SPAWN = EMERALD_SPAWNS[0]!;
 
 export function teamSpawns(team: TeamId): Waypoint[] {
@@ -128,5 +130,10 @@ export function buildWaypoints(brushes: readonly Brush[] = buildBrushes()) {
 
 export function createArena(id: ArenaId): Arena {
   const brushes = buildBrushes(id);
-  return { id, brushes, spawns: id === 'apex' ? SKY_SPAWNS : ENEMY_SPAWNS, nav: buildWaypoints(brushes) };
+  let nav: Arena['nav'] | undefined;
+  return {
+    id, brushes, spawns: id === 'apex' ? SKY_SPAWNS : ENEMY_SPAWNS,
+    // Public rooms never run pathfinding. Build it only on the first solo deployment.
+    get nav() { return nav ??= buildWaypoints(brushes); },
+  };
 }

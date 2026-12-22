@@ -1,72 +1,73 @@
+import type { Account } from './game/persistence/account.ts';
 import {
   connectPhantom,
-  fetchSessionProfile,
   loginGuestSession,
   readStoredSession,
   verifyLogin,
   writeStoredSession,
-  clearStoredSession,
 } from './net/wallet.ts';
 
-export function bindLanding(enter: () => void, signal: AbortSignal): void {
-  const authBox = document.getElementById('land-auth')!;
-  const playLink = document.getElementById('land-play')!;
+async function createGuestProfile(account: Account): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const id = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    const callsign = `Guest${id.toString(36).toUpperCase()}`;
+    if (await account.available(callsign)) {
+      await account.create(callsign);
+      return;
+    }
+  }
+  throw new Error('Could not reserve a guest callsign. Try again.');
+}
+
+export function bindLanding(
+  enter: () => Promise<void>, signal: AbortSignal, account: Account,
+  actions: { arm(): void; cancel(): void; join(): void },
+): void {
+  const join = document.querySelector<HTMLButtonElement>('#land-join')!;
+  const lobby = document.querySelector<HTMLButtonElement>('#land-play')!;
   const status = document.getElementById('land-status')!;
   const connect = document.querySelector<HTMLButtonElement>('#connect-wallet')!;
-  const guest = document.querySelector<HTMLButtonElement>('#play-guest')!;
+  connect.classList.toggle('hidden', !!readStoredSession());
 
-  function play(replace = false): void {
-    if (signal.aborted) return;
-    if (replace) history.replaceState(null, '', '/play');
-    else history.pushState(null, '', '/play');
-    document.title = 'LIQUIDATED · The Gauntlet';
-    document.body.classList.remove('landing');
-    enter();
-  }
-
-  async function login(wallet: boolean): Promise<void> {
-    connect.disabled = guest.disabled = true;
-    status.textContent = wallet ? 'Confirm in Phantom…' : 'Connecting…';
+  async function play(mode: 'join' | 'lobby' | 'wallet'): Promise<void> {
+    const quick = mode === 'join';
+    join.disabled = lobby.disabled = connect.disabled = true;
+    status.textContent = mode === 'wallet' ? 'Confirm in Phantom…' : 'Connecting…';
     try {
-      if (wallet) {
-        const signed = await connectPhantom();
-        const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
-        writeStoredSession(auth.token, signed.wallet);
-      } else await loginGuestSession();
-      play();
+      // Pointer lock and audio need the original click, before any network wait.
+      if (quick) actions.arm();
+      if (!readStoredSession()) {
+        if (mode === 'wallet') {
+          const signed = await connectPhantom();
+          const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
+          if (signal.aborted) return;
+          writeStoredSession(auth.token, signed.wallet);
+        } else await loginGuestSession();
+      }
+      signal.throwIfAborted();
+      if (!await account.restore(false)) throw new Error('Session expired. Try again or reconnect Phantom.');
+      if (quick && !account.profile) await createGuestProfile(account);
+      signal.throwIfAborted();
     } catch (err) {
+      if (quick) actions.cancel();
+      if (signal.aborted) return;
       status.textContent = err instanceof Error && !(err instanceof TypeError)
         ? err.message : 'Could not reach the game server. Try again.';
-      connect.disabled = guest.disabled = false;
+      if (quick) join.querySelector('span')!.textContent = 'Retry Join';
+      connect.classList.toggle('hidden', !!readStoredSession());
+      join.disabled = lobby.disabled = connect.disabled = false;
+      return;
     }
-  }
 
-  async function restore(): Promise<void> {
-    status.textContent = '';
-    const session = readStoredSession();
-    if (session) {
-      status.textContent = 'Restoring session…';
-      try {
-        const data = await fetchSessionProfile(session.token, signal);
-        if (signal.aborted) return;
-        status.textContent = '';
-        if (data) {
-          if (data.wallet) writeStoredSession(session.token, data.wallet);
-          if (!data.profile) play(true);
-          else playLink.classList.remove('hidden');
-          return;
-        }
-        clearStoredSession();
-      } catch {
-        status.textContent = 'Could not reach the game server.';
-      }
-    }
-    authBox.classList.remove('hidden');
+    history.pushState(null, '', '/play');
+    document.title = 'LIQUIDATED · Team Deathmatch';
+    document.body.classList.remove('landing');
+    await enter();
+    if (quick && !signal.aborted) actions.join();
   }
 
   window.addEventListener('popstate', () => location.reload(), { signal });
-  playLink.addEventListener('click', e => { e.preventDefault(); play(); }, { signal });
-  connect.addEventListener('click', () => void login(true), { signal });
-  guest.addEventListener('click', () => void login(false), { signal });
-  void restore();
+  join.addEventListener('click', () => void play('join'), { signal });
+  lobby.addEventListener('click', () => void play('lobby'), { signal });
+  connect.addEventListener('click', () => void play('wallet'), { signal });
 }

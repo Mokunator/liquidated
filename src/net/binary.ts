@@ -1,522 +1,410 @@
-import type { Cosmetics, FighterSnap, GameEvent, LobbyPlayer, SnapshotMsg } from './protocol.ts';
-import type { RoundPhase, TeamId, WeaponId } from '../game/types.ts';
-import type { InputMsg } from './protocol.ts';
+import type { WeaponId } from '../game/types.ts';
+import {
+  PHASES, SEATS, emptyEvent, emptyInput, emptySnapshot,
+  type CombatEvent, type FighterSnap, type InputMsg, type SnapshotMsg,
+} from './protocol.ts';
 
 export const BIN_INPUT = 1;
 export const BIN_SNAPSHOT = 2;
 export const BIN_PING = 3;
 export const BIN_PONG = 4;
+export const BIN_EVENT = 5;
 
-const PHASES: RoundPhase[] = ['lobby', 'countdown', 'buy', 'live', 'round_end', 'match', 'extract', 'liquidated', 'banked'];
-// Keep existing wire indices; the buy-menu order is deliberately different.
-const WEAPONS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'rail', 'g18', 'mpx', 'vulcan', 'knife'];
-const TEAMS: TeamId[] = ['emerald', 'crimson'];
-const VISORS: Cosmetics['visor'][] = ['emerald', 'cyan', 'gold', 'crimson', 'violet'];
-const ARMORS: Cosmetics['armor'][] = ['obsidian', 'carbon', 'desert', 'arctic'];
-const HEADS: Cosmetics['headgear'][] = ['helmet', 'hood', 'cyber'];
+export const INPUT_BYTES = 22;
+export const EVENT_BYTES = 52;
+const PING_BYTES = 9;
+const PONG_BYTES = 17;
+const HEADER_BYTES = 28;
+const GUN_BYTES = 12;
+const FIGHTER_BYTES = 88 + 3 * GUN_BYTES;
+export const MAX_SNAPSHOT_BYTES = HEADER_BYTES + SEATS * FIGHTER_BYTES;
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+// Wire order is independent of the buy menu.
+const WEAPONS: readonly WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'rail', 'g18', 'mpx', 'vulcan', 'knife'];
+const ARENAS: readonly SnapshotMsg['arena'][] = ['mirage', 'apex'];
+const YAW_LIMIT = 2 * Math.PI;
+const PITCH_LIMIT = Math.PI / 2;
+type Frame = ArrayBuffer | Uint8Array | DataView;
 
-export function isBinaryPayload(data: ArrayBuffer | Uint8Array | string): boolean {
-  if (typeof data === 'string') return false;
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  const type = bytes[0] ?? 0;
-  return type >= BIN_INPUT && type <= BIN_PONG;
+// Cache only reusable writers, never a stream of unique WebSocket messages.
+const snapshotViews = Array.from({ length: SEATS + 1 }, () => new WeakMap<DataView, Uint8Array>());
+const eventViews = new WeakMap<DataView, Uint8Array>();
+const { guns: blankGuns, ...blankFighter } = emptySnapshot().fighters[0]!;
+
+function frame(data: Frame, type: number, size?: number): DataView {
+  if (size !== undefined && data.byteLength !== size) throw new RangeError('Invalid packet size');
+  const v = data instanceof DataView ? data
+    : data instanceof Uint8Array ? new DataView(data.buffer, data.byteOffset, data.byteLength) : new DataView(data);
+  if (v.getUint8(0) !== type) throw new RangeError('Invalid packet type');
+  return v;
 }
 
-export function encodeInput(input: InputMsg, rttMs = 0): ArrayBuffer {
-  const buf = new ArrayBuffer(28);
-  const v = new DataView(buf);
-  v.setUint8(0, BIN_INPUT);
-  v.setUint16(1, input.seq & 0xffff, true);
-  v.setFloat32(3, input.mx, true);
-  v.setFloat32(7, input.mz, true);
-  v.setFloat32(11, input.yaw, true);
-  v.setFloat32(15, input.pitch, true);
-  let flags = 0;
-  if (input.fire) flags |= 1;
-  if (input.ads) flags |= 2;
-  if (input.jump) flags |= 4;
-  if (input.crouch) flags |= 8;
-  if (input.reload) flags |= 16;
-  if (input.walk) flags |= 32;
-  if (input.mobile) flags |= 64;
-  v.setUint8(19, flags);
-  v.setUint8(20, input.slot);
-  v.setUint16(21, Math.max(0, Math.min(1000, Math.round(rttMs))), true);
-  return buf;
-}
-
-export function decodeInput(data: ArrayBuffer | Uint8Array): InputMsg & { rttMs: number } {
-  const v = viewOf(data);
-  const flags = v.getUint8(19);
-  return {
-    type: 'input',
-    seq: v.getUint16(1, true),
-    mx: v.getFloat32(3, true),
-    mz: v.getFloat32(7, true),
-    yaw: v.getFloat32(11, true),
-    pitch: v.getFloat32(15, true),
-    fire: (flags & 1) !== 0,
-    ads: (flags & 2) !== 0,
-    jump: (flags & 4) !== 0,
-    crouch: (flags & 8) !== 0,
-    reload: (flags & 16) !== 0,
-    walk: (flags & 32) !== 0,
-    mobile: (flags & 64) !== 0,
-    slot: Math.max(0, Math.min(3, v.getUint8(20))) as 0 | 1 | 2 | 3,
-    rttMs: v.getUint16(21, true),
-  };
-}
-
-export function encodePing(clientTime: number): ArrayBuffer {
-  const buf = new ArrayBuffer(9);
-  const v = new DataView(buf);
-  v.setUint8(0, BIN_PING);
-  v.setFloat64(1, clientTime, true);
-  return buf;
-}
-
-export function encodePong(clientTime: number): ArrayBuffer {
-  const buf = new ArrayBuffer(9);
-  const v = new DataView(buf);
-  v.setUint8(0, BIN_PONG);
-  v.setFloat64(1, clientTime, true);
-  return buf;
-}
-
-export function decodePingTime(data: ArrayBuffer | Uint8Array): number {
-  return viewOf(data).getFloat64(1, true);
-}
-
-export function encodeSnapshot(snap: SnapshotMsg): ArrayBuffer {
-  const chunks: Uint8Array[] = [];
-  const header = new ArrayBuffer(24);
-  const hv = new DataView(header);
-  hv.setUint8(0, BIN_SNAPSHOT);
-  hv.setFloat64(1, snap.t, true);
-  hv.setUint8(9, Math.max(0, PHASES.indexOf(snap.phase)));
-  hv.setFloat32(10, snap.phaseTime, true);
-  hv.setUint8(14, snap.scoreEmerald & 0xff);
-  hv.setUint8(15, snap.scoreCrimson & 0xff);
-  hv.setUint8(16, snap.round & 0xff);
-  hv.setUint16(17, snap.online & 0xffff, true);
-  hv.setUint8(19, snap.humans & 0xff);
-  hv.setUint8(20, snap.queue & 0xff);
-  hv.setUint8(21, snap.fighters.length & 0xff);
-  hv.setUint8(22, snap.lobby.length & 0xff);
-  hv.setUint8(23, snap.events.length & 0xff);
-  chunks.push(new Uint8Array(header));
-  chunks.push(encodeString(snap.banner));
-  for (const f of snap.fighters) chunks.push(encodeFighter(f));
-  for (const p of snap.lobby) chunks.push(encodeLobby(p));
-  for (const ev of snap.events) chunks.push(encodeEvent(ev));
-  return concat(chunks);
-}
-
-export function decodeSnapshot(data: ArrayBuffer | Uint8Array): SnapshotMsg {
-  const bytes = asBytes(data);
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let o = 1;
-  const t = v.getFloat64(o, true);
-  o += 8;
-  const phase = PHASES[v.getUint8(o)] ?? 'lobby';
-  o += 1;
-  const phaseTime = v.getFloat32(o, true);
-  o += 4;
-  const scoreEmerald = v.getUint8(o);
-  o += 1;
-  const scoreCrimson = v.getUint8(o);
-  o += 1;
-  const round = v.getUint8(o);
-  o += 1;
-  const online = v.getUint16(o, true);
-  o += 2;
-  const humans = v.getUint8(o);
-  o += 1;
-  const queue = v.getUint8(o);
-  o += 1;
-  const fighterCount = v.getUint8(o);
-  o += 1;
-  const lobbyCount = v.getUint8(o);
-  o += 1;
-  const eventCount = v.getUint8(o);
-  o += 1;
-  const bannerRead = decodeString(bytes, o);
-  o = bannerRead.offset;
-  const fighters: FighterSnap[] = [];
-  for (let i = 0; i < fighterCount; i++) {
-    const read = decodeFighter(bytes, o);
-    fighters.push(read.value);
-    o = read.offset;
+function outputBuffer(v: DataView, size: number): ArrayBuffer {
+  const buffer = v.buffer;
+  if (!(buffer instanceof ArrayBuffer) || v.byteOffset || v.byteLength !== buffer.byteLength || v.byteLength < size) {
+    throw new RangeError('Invalid packet buffer');
   }
-  const lobby: LobbyPlayer[] = [];
-  for (let i = 0; i < lobbyCount; i++) {
-    const read = decodeLobby(bytes, o);
-    lobby.push(read.value);
-    o = read.offset;
+  return buffer;
+}
+
+function packetBytes(v: DataView, size: number, cache?: WeakMap<DataView, Uint8Array>): Uint8Array {
+  let bytes = cache?.get(v);
+  if (!bytes) {
+    bytes = new Uint8Array(outputBuffer(v, size), 0, size);
+    cache?.set(v, bytes);
   }
-  const events: GameEvent[] = [];
-  for (let i = 0; i < eventCount; i++) {
-    const read = decodeEvent(bytes, o);
-    events.push(read.value);
-    o = read.offset;
-  }
-  return {
-    type: 'snapshot',
-    t,
-    phase,
-    phaseTime,
-    scoreEmerald,
-    scoreCrimson,
-    round,
-    banner: bannerRead.value,
-    online,
-    humans,
-    queue,
-    fighters,
-    lobby,
-    events,
-  };
+  return bytes;
 }
 
-export function decodeBinaryMessage(data: ArrayBuffer | Uint8Array):
-  | { kind: 'input'; input: InputMsg & { rttMs: number } }
-  | { kind: 'snapshot'; snap: SnapshotMsg }
-  | { kind: 'ping'; clientTime: number }
-  | { kind: 'pong'; clientTime: number }
-  | null {
-  const bytes = asBytes(data);
-  const type = bytes[0] ?? 0;
-  if (type === BIN_INPUT) return { kind: 'input', input: decodeInput(bytes) };
-  if (type === BIN_SNAPSHOT) return { kind: 'snapshot', snap: decodeSnapshot(bytes) };
-  if (type === BIN_PING) return { kind: 'ping', clientTime: decodePingTime(bytes) };
-  if (type === BIN_PONG) return { kind: 'pong', clientTime: decodePingTime(bytes) };
-  return null;
+function uint(value: number, max = 0xffffffff): number {
+  if (!Number.isInteger(value) || value < 0 || value > max) throw new RangeError('Invalid unsigned field');
+  return value;
 }
 
-function encodeFighter(f: FighterSnap): Uint8Array {
-  const name = encodeString(f.name);
-  const buf = new Uint8Array(57 + name.length);
-  const v = new DataView(buf.buffer);
-  let o = 0;
-  v.setUint8(o, f.id);
-  o += 1;
-  v.setUint8(o, f.kind === 'human' ? 1 : 0);
-  o += 1;
-  v.setUint8(o, f.team === 'crimson' ? 1 : 0);
-  o += 1;
-  v.setFloat32(o, f.x, true);
-  o += 4;
-  v.setFloat32(o, f.y, true);
-  o += 4;
-  v.setFloat32(o, f.z, true);
-  o += 4;
-  v.setFloat32(o, f.yaw, true);
-  o += 4;
-  v.setFloat32(o, f.pitch, true);
-  o += 4;
-  v.setFloat32(o, f.vx, true);
-  o += 4;
-  v.setFloat32(o, f.vy, true);
-  o += 4;
-  v.setFloat32(o, f.vz, true);
-  o += 4;
-  v.setUint8(o, Math.max(0, Math.min(255, Math.round(f.health))));
-  o += 1;
-  v.setUint8(o, Math.max(0, Math.min(255, Math.round(f.armor))));
-  o += 1;
-  let flags = 0;
-  if (f.alive) flags |= 1;
-  if (f.onGround) flags |= 2;
-  if (f.crouching) flags |= 4;
-  v.setUint8(o, flags);
-  o += 1;
-  v.setUint8(o, weaponIndex(f.weapon));
-  o += 1;
-  v.setUint8(o, f.mag & 0xff);
-  o += 1;
-  v.setUint8(o, f.reserve & 0xff);
-  o += 1;
-  v.setFloat32(o, f.reload, true);
-  o += 4;
-  v.setUint8(o, Math.round(f.height) & 0xff);
-  o += 1;
-  v.setUint8(o, Math.round(f.eye) & 0xff);
-  o += 1;
-  v.setUint8(o, f.kills & 0xff);
-  o += 1;
-  v.setUint8(o, f.deaths & 0xff);
-  o += 1;
-  v.setUint8(o, f.headshots & 0xff);
-  o += 1;
-  v.setUint16(o, Math.max(0, Math.min(65535, Math.round(f.cash))), true);
-  o += 2;
-  v.setUint8(o, f.primary ? weaponIndex(f.primary) : 255);
-  o += 1;
-  v.setUint8(o, weaponIndex(f.secondary));
-  o += 1;
-  v.setUint8(o, Math.max(0, VISORS.indexOf(f.cosmetics.visor)));
-  o += 1;
-  v.setUint8(o, Math.max(0, ARMORS.indexOf(f.cosmetics.armor)));
-  o += 1;
-  v.setUint8(o, Math.max(0, HEADS.indexOf(f.cosmetics.headgear)));
-  o += 1;
-  buf.set(name, o);
-  return buf;
+function finite(value: number): number {
+  if (!Number.isFinite(value)) throw new RangeError('Non-finite field');
+  return value;
 }
 
-function decodeFighter(bytes: Uint8Array, start: number): { value: FighterSnap; offset: number } {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let o = start;
-  const id = v.getUint8(o);
-  o += 1;
-  const kind = v.getUint8(o) === 1 ? 'human' : 'bot';
-  o += 1;
-  const team = TEAMS[v.getUint8(o)] ?? 'emerald';
-  o += 1;
-  const x = v.getFloat32(o, true);
-  o += 4;
-  const y = v.getFloat32(o, true);
-  o += 4;
-  const z = v.getFloat32(o, true);
-  o += 4;
-  const yaw = v.getFloat32(o, true);
-  o += 4;
-  const pitch = v.getFloat32(o, true);
-  o += 4;
-  const vx = v.getFloat32(o, true);
-  o += 4;
-  const vy = v.getFloat32(o, true);
-  o += 4;
-  const vz = v.getFloat32(o, true);
-  o += 4;
-  const health = v.getUint8(o);
-  o += 1;
-  const armor = v.getUint8(o);
-  o += 1;
-  const flags = v.getUint8(o);
-  o += 1;
-  const weapon = WEAPONS[v.getUint8(o)] ?? 'pistol';
-  o += 1;
-  const mag = v.getUint8(o);
-  o += 1;
-  const reserve = v.getUint8(o);
-  o += 1;
-  const reload = v.getFloat32(o, true);
-  o += 4;
-  const height = v.getUint8(o);
-  o += 1;
-  const eye = v.getUint8(o);
-  o += 1;
-  const kills = v.getUint8(o);
-  o += 1;
-  const deaths = v.getUint8(o);
-  o += 1;
-  const headshots = v.getUint8(o);
-  o += 1;
-  const cash = v.getUint16(o, true);
-  o += 2;
-  const primaryIdx = v.getUint8(o);
-  o += 1;
-  const secondary = WEAPONS[v.getUint8(o)] ?? 'pistol';
-  o += 1;
-  const visor = VISORS[v.getUint8(o)] ?? 'emerald';
-  o += 1;
-  const armorId = ARMORS[v.getUint8(o)] ?? 'obsidian';
-  o += 1;
-  const headgear = HEADS[v.getUint8(o)] ?? 'helmet';
-  o += 1;
-  const nameRead = decodeString(bytes, o);
-  return {
-    offset: nameRead.offset,
-    value: {
-      id,
-      kind,
-      name: nameRead.value,
-      team,
-      x,
-      y,
-      z,
-      yaw,
-      pitch,
-      vx,
-      vy,
-      vz,
-      health,
-      armor,
-      alive: (flags & 1) !== 0,
-      onGround: (flags & 2) !== 0,
-      crouching: (flags & 4) !== 0,
-      weapon,
-      mag,
-      reserve,
-      reload,
-      height,
-      eye,
-      kills,
-      deaths,
-      headshots,
-      cash,
-      primary: primaryIdx === 255 ? null : (WEAPONS[primaryIdx] ?? null),
-      secondary,
-      cosmetics: { visor, armor: armorId, headgear },
-    },
-  };
+function writeFloat(v: DataView, offset: number, value: number): void {
+  v.setFloat32(offset, finite(Math.fround(value)), true);
 }
 
-function encodeLobby(p: LobbyPlayer): Uint8Array {
-  const name = encodeString(p.name);
-  const buf = new Uint8Array(6 + name.length);
-  buf[0] = p.slot;
-  buf[1] = p.team === 'crimson' ? 1 : 0;
-  buf[2] = Math.max(0, VISORS.indexOf(p.cosmetics.visor));
-  buf[3] = Math.max(0, ARMORS.indexOf(p.cosmetics.armor));
-  buf[4] = Math.max(0, HEADS.indexOf(p.cosmetics.headgear));
-  buf[5] = weaponIndex(p.primary);
-  buf.set(name, 6);
-  return buf;
+function readFloat(v: DataView, offset: number): number {
+  return finite(v.getFloat32(offset, true));
 }
 
-function decodeLobby(bytes: Uint8Array, start: number): { value: LobbyPlayer; offset: number } {
-  const slot = bytes[start] ?? 0;
-  const team = TEAMS[bytes[start + 1] ?? 0] ?? 'emerald';
-  const visor = VISORS[bytes[start + 2] ?? 0] ?? 'emerald';
-  const armor = ARMORS[bytes[start + 3] ?? 0] ?? 'obsidian';
-  const headgear = HEADS[bytes[start + 4] ?? 0] ?? 'helmet';
-  const primary = WEAPONS[bytes[start + 5] ?? 3] ?? 'pistol';
-  const nameRead = decodeString(bytes, start + 6);
-  return {
-    offset: nameRead.offset,
-    value: { slot, name: nameRead.value, team, cosmetics: { visor, armor, headgear }, primary },
-  };
+function cap(value: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, finite(value)));
 }
 
-function encodeEvent(ev: GameEvent): Uint8Array {
-  if (ev.kind === 'shot') {
-    const buf = new ArrayBuffer(27);
-    const v = new DataView(buf);
-    v.setUint8(0, 1);
-    v.setUint8(1, ev.id);
-    v.setFloat32(2, ev.ox, true);
-    v.setFloat32(6, ev.oy, true);
-    v.setFloat32(10, ev.oz, true);
-    v.setFloat32(14, ev.tx, true);
-    v.setFloat32(18, ev.ty, true);
-    v.setFloat32(22, ev.tz, true);
-    v.setUint8(26, weaponIndex(ev.weapon));
-    return new Uint8Array(buf);
-  }
-  if (ev.kind === 'hit') {
-    const buf = new ArrayBuffer(8);
-    const v = new DataView(buf);
-    v.setUint8(0, 2);
-    v.setUint8(1, ev.attacker);
-    v.setUint8(2, ev.victim);
-    v.setFloat32(3, ev.damage, true);
-    v.setUint8(7, (ev.headshot ? 1 : 0) | (ev.killed ? 2 : 0));
-    return new Uint8Array(buf);
-  }
-  const killer = encodeString(ev.killer);
-  const victim = encodeString(ev.victim);
-  const weapon = encodeString(ev.weapon);
-  const buf = new Uint8Array(2 + killer.length + victim.length + weapon.length);
-  buf[0] = 3;
-  buf[1] = ev.headshot ? 1 : 0;
-  let o = 2;
-  buf.set(killer, o);
-  o += killer.length;
-  buf.set(victim, o);
-  o += victim.length;
-  buf.set(weapon, o);
-  return buf;
-}
-
-function decodeEvent(bytes: Uint8Array, start: number): { value: GameEvent; offset: number } {
-  const kind = bytes[start] ?? 0;
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (kind === 1) {
-    return {
-      offset: start + 27,
-      value: {
-        kind: 'shot',
-        id: bytes[start + 1] ?? 0,
-        ox: v.getFloat32(start + 2, true),
-        oy: v.getFloat32(start + 6, true),
-        oz: v.getFloat32(start + 10, true),
-        tx: v.getFloat32(start + 14, true),
-        ty: v.getFloat32(start + 18, true),
-        tz: v.getFloat32(start + 22, true),
-        weapon: WEAPONS[bytes[start + 26] ?? 3] ?? 'pistol',
-      },
-    };
-  }
-  if (kind === 2) {
-    const flags = bytes[start + 7] ?? 0;
-    return {
-      offset: start + 8,
-      value: {
-        kind: 'hit',
-        attacker: bytes[start + 1] ?? 0,
-        victim: bytes[start + 2] ?? 0,
-        damage: v.getFloat32(start + 3, true),
-        headshot: (flags & 1) !== 0,
-        killed: (flags & 2) !== 0,
-      },
-    };
-  }
-  const killer = decodeString(bytes, start + 2);
-  const victim = decodeString(bytes, killer.offset);
-  const weapon = decodeString(bytes, victim.offset);
-  return {
-    offset: weapon.offset,
-    value: {
-      kind: 'kill',
-      killer: killer.value,
-      victim: victim.value,
-      weapon: weapon.value,
-      headshot: (bytes[start + 1] ?? 0) !== 0,
-    },
-  };
-}
-
-function encodeString(value: string): Uint8Array {
-  const raw = encoder.encode(value.slice(0, 48));
-  const out = new Uint8Array(1 + raw.length);
-  out[0] = raw.length;
-  out.set(raw, 1);
-  return out;
-}
-
-function decodeString(bytes: Uint8Array, start: number): { value: string; offset: number } {
-  const len = bytes[start] ?? 0;
-  const slice = bytes.subarray(start + 1, start + 1 + len);
-  return { value: decoder.decode(slice), offset: start + 1 + len };
+function readAngle(v: DataView, offset: number, limit: number): number {
+  const value = v.getFloat32(offset, true);
+  // Both angle limits round slightly outwards in float32.
+  if (Math.abs(value) > Math.fround(limit)) throw new RangeError('Invalid look angle');
+  return cap(value, limit);
 }
 
 function weaponIndex(id: WeaponId): number {
-  const i = WEAPONS.indexOf(id);
-  return i < 0 ? 3 : i;
+  return uint(WEAPONS.indexOf(id), 15);
 }
 
-function concat(chunks: Uint8Array[]): ArrayBuffer {
-  let total = 0;
-  for (const c of chunks) total += c.length;
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const c of chunks) {
-    out.set(c, o);
-    o += c.length;
+function weaponAt(index: number): WeaponId {
+  const weapon = WEAPONS[index];
+  if (!weapon) throw new RangeError('Invalid weapon');
+  return weapon;
+}
+
+function interpolation(ms: number): number {
+  if (!Number.isFinite(ms) || ms < 40 || ms > 80) throw new RangeError('Invalid interpolation');
+  return Math.round(ms);
+}
+
+function axis(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) > 1) throw new RangeError('Invalid movement axis');
+  return Math.round(value * 127);
+}
+
+export function encodeInput(input: InputMsg, out?: DataView): ArrayBuffer {
+  const v = out ?? new DataView(new ArrayBuffer(INPUT_BYTES));
+  const buffer = outputBuffer(v, INPUT_BYTES);
+  if (buffer.byteLength !== INPUT_BYTES) throw new RangeError('Invalid input buffer size');
+  v.setUint8(0, BIN_INPUT);
+  v.setUint32(1, uint(input.seq), true);
+  v.setUint32(5, uint(input.life), true);
+  v.setFloat32(9, cap(input.yaw, YAW_LIMIT), true);
+  v.setFloat32(13, cap(input.pitch, PITCH_LIMIT), true);
+  v.setInt8(17, axis(input.mx));
+  v.setInt8(18, axis(input.mz));
+  v.setUint8(19, (input.fire ? 1 : 0) | (input.ads ? 2 : 0) | (input.jump ? 4 : 0)
+    | (input.crouch ? 8 : 0) | (input.reload ? 16 : 0) | (input.walk ? 32 : 0));
+  v.setUint8(20, uint(input.slot, 3));
+  v.setUint8(21, interpolation(input.interpolation));
+  return buffer;
+}
+
+export function decodeInput(data: Frame, out?: InputMsg): InputMsg {
+  const v = frame(data, BIN_INPUT, INPUT_BYTES);
+  const yaw = readAngle(v, 9, YAW_LIMIT);
+  const pitch = readAngle(v, 13, PITCH_LIMIT);
+  const mx = v.getInt8(17);
+  const mz = v.getInt8(18);
+  const flags = v.getUint8(19);
+  const slot = v.getUint8(20);
+  const ms = interpolation(v.getUint8(21));
+  if (mx === -128 || mz === -128 || (flags & 0xc0) || slot > 3) throw new RangeError('Invalid input');
+
+  // Validate before touching a live player's reusable command.
+  out ??= emptyInput();
+  out.seq = v.getUint32(1, true);
+  out.life = v.getUint32(5, true);
+  out.yaw = yaw;
+  out.pitch = pitch;
+  out.mx = mx / 127;
+  out.mz = mz / 127;
+  out.fire = (flags & 1) !== 0;
+  out.ads = (flags & 2) !== 0;
+  out.jump = (flags & 4) !== 0;
+  out.crouch = (flags & 8) !== 0;
+  out.reload = (flags & 16) !== 0;
+  out.walk = (flags & 32) !== 0;
+  out.slot = slot as InputMsg['slot'];
+  out.interpolation = ms;
+  return out;
+}
+
+export function encodePing(clientTime: number): ArrayBuffer {
+  const buffer = new ArrayBuffer(PING_BYTES);
+  const v = new DataView(buffer);
+  v.setUint8(0, BIN_PING);
+  v.setFloat64(1, finite(clientTime), true);
+  return buffer;
+}
+
+export function encodePong(clientTime: number, serverTime: number): ArrayBuffer {
+  const buffer = new ArrayBuffer(PONG_BYTES);
+  const v = new DataView(buffer);
+  v.setUint8(0, BIN_PONG);
+  v.setFloat64(1, finite(clientTime), true);
+  v.setFloat64(9, finite(serverTime), true);
+  return buffer;
+}
+
+function pong(data: Frame): DataView {
+  const v = frame(data, BIN_PONG, PONG_BYTES);
+  finite(v.getFloat64(1, true));
+  finite(v.getFloat64(9, true));
+  return v;
+}
+
+export function decodePingTime(data: Frame): number {
+  if (data.byteLength === PONG_BYTES) return pong(data).getFloat64(1, true);
+  return finite(frame(data, BIN_PING, PING_BYTES).getFloat64(1, true));
+}
+
+export function decodeServerTime(data: Frame): number {
+  return pong(data).getFloat64(9, true);
+}
+
+export function encodeSnapshot(snap: SnapshotMsg, out?: DataView): Uint8Array {
+  if (snap.fighters.length !== SEATS) throw new RangeError('Invalid seat count');
+  let mask = 0;
+  let occupied = 0;
+  for (let i = 0; i < SEATS; i++) {
+    if (!snap.fighters[i]!.active) continue;
+    mask |= 1 << i;
+    occupied++;
   }
-  return out.buffer;
+  const size = HEADER_BYTES + occupied * FIGHTER_BYTES;
+  const v = out ?? new DataView(new ArrayBuffer(size));
+  const bytes = packetBytes(v, size, out ? snapshotViews[occupied] : undefined);
+  const arena = uint(ARENAS.indexOf(snap.arena), 15);
+  const phase = uint(PHASES.indexOf(snap.phase), 15);
+  v.setUint8(0, BIN_SNAPSHOT);
+  v.setUint8(1, mask);
+  v.setUint8(2, (arena << 4) | phase);
+  v.setUint8(3, uint(snap.humans, occupied));
+  v.setUint32(4, uint(snap.tick), true);
+  v.setFloat64(8, finite(snap.t), true);
+  v.setUint32(16, uint(snap.round), true);
+  writeFloat(v, 20, snap.phaseTime);
+  v.setUint16(24, uint(snap.scoreEmerald, 0xffff), true);
+  v.setUint16(26, uint(snap.scoreCrimson, 0xffff), true);
+  const now = snap.t / 1000;
+  let offset = HEADER_BYTES;
+  for (let i = 0; i < SEATS; i++) {
+    if (!(mask & (1 << i))) continue;
+    writeFighter(v, offset, snap.fighters[i]!, now);
+    offset += FIGHTER_BYTES;
+  }
+  return bytes;
 }
 
-function asBytes(data: ArrayBuffer | Uint8Array): Uint8Array {
-  return data instanceof Uint8Array ? data : new Uint8Array(data);
+export function decodeSnapshot(data: Frame, out?: SnapshotMsg): SnapshotMsg {
+  if (data.byteLength < HEADER_BYTES || data.byteLength > MAX_SNAPSHOT_BYTES) throw new RangeError('Invalid snapshot size');
+  const v = frame(data, BIN_SNAPSHOT);
+  const mask = v.getUint8(1);
+  let occupied = 0;
+  for (let bits = mask; bits; bits &= bits - 1) occupied++;
+  if (data.byteLength !== HEADER_BYTES + occupied * FIGHTER_BYTES) throw new RangeError('Invalid occupancy mask');
+  const mode = v.getUint8(2);
+  const arena = ARENAS[mode >> 4];
+  const phase = PHASES[mode & 15];
+  const humans = uint(v.getUint8(3), occupied);
+  if (!arena || !phase) throw new RangeError('Invalid room mode');
+  out ??= emptySnapshot();
+  out.arena = arena;
+  out.phase = phase;
+  out.humans = humans;
+  out.occupied = occupied;
+  out.tick = v.getUint32(4, true);
+  out.t = finite(v.getFloat64(8, true));
+  out.round = v.getUint32(16, true);
+  out.phaseTime = readFloat(v, 20);
+  out.scoreEmerald = v.getUint16(24, true);
+  out.scoreCrimson = v.getUint16(26, true);
+  const now = out.t / 1000;
+  let offset = HEADER_BYTES;
+  for (let i = 0; i < SEATS; i++) {
+    const f = out.fighters[i]!;
+    if (mask & (1 << i)) {
+      readFighter(v, offset, f, now);
+      offset += FIGHTER_BYTES;
+    } else if (f.active) {
+      // Clear departing seats without replacing any object held by prediction.
+      Object.assign(f, blankFighter);
+      for (let j = 0; j < 3; j++) Object.assign(f.guns[j]!, blankGuns[j]!);
+    }
+    f.id = i;
+  }
+  return out;
 }
 
-function viewOf(data: ArrayBuffer | Uint8Array): DataView {
-  const bytes = asBytes(data);
-  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+function timerMs(seconds: number): number {
+  return uint(Math.round(Math.max(0, finite(seconds)) * 1000), 0xffff);
+}
+
+function writeFighter(v: DataView, o: number, f: FighterSnap, now: number): void {
+  v.setUint32(o, uint(f.life), true);
+  v.setUint32(o + 4, uint(f.ack), true);
+  writeFloat(v, o + 8, f.x);
+  writeFloat(v, o + 12, f.y);
+  writeFloat(v, o + 16, f.z);
+  writeFloat(v, o + 20, f.vx);
+  writeFloat(v, o + 24, f.vy);
+  writeFloat(v, o + 28, f.vz);
+  v.setFloat32(o + 32, cap(f.yaw, YAW_LIMIT), true);
+  v.setFloat32(o + 36, cap(f.pitch, PITCH_LIMIT), true);
+  writeFloat(v, o + 40, f.punchP);
+  writeFloat(v, o + 44, f.punchY);
+  writeFloat(v, o + 48, f.height);
+  writeFloat(v, o + 52, f.eye);
+  writeFloat(v, o + 56, f.ads);
+  writeFloat(v, o + 60, f.switchTimer);
+  writeFloat(v, o + 64, f.health);
+  writeFloat(v, o + 68, f.armor);
+  v.setUint16(o + 72, uint(f.kills, 0xffff), true);
+  v.setUint16(o + 74, uint(f.deaths, 0xffff), true);
+  v.setUint16(o + 76, uint(f.headshots, 0xffff), true);
+  v.setUint16(o + 78, timerMs(f.respawn), true);
+  v.setUint16(o + 80, timerMs(f.spawnProtect), true);
+  let flags = (f.alive ? 1 : 0) | (f.onGround ? 2 : 0) | (f.crouching ? 4 : 0)
+    | (f.connected ? 8 : 0) | (f.team === 'crimson' ? 16 : 0);
+  v.setUint8(o + 83, weaponIndex(f.weapon));
+  v.setUint8(o + 84, weaponIndex(f.primary) | (weaponIndex(f.secondary) << 4));
+
+  // Primary, secondary, knife. Group the spray bytes to align all float32 timers.
+  for (let j = 0; j < 3; j++) {
+    const gun = f.guns[j]!;
+    if (gun.refilled) flags |= 32 << j;
+    v.setUint8(o + 85 + j, uint(gun.sprayIndex, 255));
+    const p = o + 88 + GUN_BYTES * j;
+    writeFloat(v, p, gun.cooldown);
+    writeFloat(v, p + 4, gun.reload);
+    const age = Math.min(1, Math.max(0, now - finite(gun.lastFire)));
+    v.setUint16(p + 8, Math.round(age * 0xffff), true);
+    v.setUint8(p + 10, uint(gun.mag, 255));
+    v.setUint8(p + 11, uint(gun.reserve, 255));
+  }
+  v.setUint8(o + 82, flags);
+}
+
+function readFighter(v: DataView, o: number, f: FighterSnap, now: number): void {
+  f.active = true;
+  f.life = v.getUint32(o, true);
+  f.ack = v.getUint32(o + 4, true);
+  f.x = readFloat(v, o + 8);
+  f.y = readFloat(v, o + 12);
+  f.z = readFloat(v, o + 16);
+  f.vx = readFloat(v, o + 20);
+  f.vy = readFloat(v, o + 24);
+  f.vz = readFloat(v, o + 28);
+  f.yaw = readAngle(v, o + 32, YAW_LIMIT);
+  f.pitch = readAngle(v, o + 36, PITCH_LIMIT);
+  f.punchP = readFloat(v, o + 40);
+  f.punchY = readFloat(v, o + 44);
+  f.height = readFloat(v, o + 48);
+  f.eye = readFloat(v, o + 52);
+  f.ads = readFloat(v, o + 56);
+  f.switchTimer = readFloat(v, o + 60);
+  f.health = readFloat(v, o + 64);
+  f.armor = readFloat(v, o + 68);
+  f.kills = v.getUint16(o + 72, true);
+  f.deaths = v.getUint16(o + 74, true);
+  f.headshots = v.getUint16(o + 76, true);
+  f.respawn = v.getUint16(o + 78, true) / 1000;
+  f.spawnProtect = v.getUint16(o + 80, true) / 1000;
+  const flags = v.getUint8(o + 82);
+  f.alive = (flags & 1) !== 0;
+  f.onGround = (flags & 2) !== 0;
+  f.crouching = (flags & 4) !== 0;
+  f.connected = (flags & 8) !== 0;
+  f.team = (flags & 16) ? 'crimson' : 'emerald';
+  f.weapon = weaponAt(v.getUint8(o + 83));
+  const loadout = v.getUint8(o + 84);
+  f.primary = weaponAt(loadout & 15);
+  f.secondary = weaponAt(loadout >> 4);
+  for (let j = 0; j < 3; j++) {
+    const gun = f.guns[j]!;
+    gun.refilled = (flags & (32 << j)) !== 0;
+    gun.sprayIndex = v.getUint8(o + 85 + j);
+    const p = o + 88 + GUN_BYTES * j;
+    gun.cooldown = readFloat(v, p);
+    gun.reload = readFloat(v, p + 4);
+    gun.lastFire = now - v.getUint16(p + 8, true) / 0xffff;
+    gun.mag = v.getUint8(p + 10);
+    gun.reserve = v.getUint8(p + 11);
+  }
+}
+
+export function encodeEvent(event: CombatEvent, out?: DataView): Uint8Array {
+  const v = out ?? new DataView(new ArrayBuffer(EVENT_BYTES));
+  const bytes = packetBytes(v, EVENT_BYTES, out ? eventViews : undefined);
+  v.setUint8(0, BIN_EVENT);
+  v.setUint8(1, uint(event.attacker, SEATS - 1));
+  v.setInt8(2, event.victim === -1 ? -1 : uint(event.victim, SEATS - 1));
+  v.setUint8(3, weaponIndex(event.weapon) | (event.headshot ? 16 : 0)
+    | (event.killed ? 32 : 0) | (event.continuation ? 64 : 0));
+  v.setUint32(4, uint(event.id), true);
+  v.setUint32(8, uint(event.round), true);
+  v.setUint32(12, uint(event.life), true);
+  v.setUint32(16, uint(event.victimLife), true);
+  v.setUint32(20, uint(event.seq), true);
+  writeFloat(v, 24, event.ox);
+  writeFloat(v, 28, event.oy);
+  writeFloat(v, 32, event.oz);
+  writeFloat(v, 36, event.tx);
+  writeFloat(v, 40, event.ty);
+  writeFloat(v, 44, event.tz);
+  writeFloat(v, 48, event.damage);
+  return bytes;
+}
+
+export function decodeEvent(data: Frame, out?: CombatEvent): CombatEvent {
+  const v = frame(data, BIN_EVENT, EVENT_BYTES);
+  const attacker = v.getUint8(1);
+  const victim = v.getInt8(2);
+  const flags = v.getUint8(3);
+  if (attacker >= SEATS || victim < -1 || victim >= SEATS || (flags & 128)) throw new RangeError('Invalid combat event');
+  const weapon = weaponAt(flags & 15);
+  out ??= emptyEvent();
+  out.attacker = attacker;
+  out.victim = victim;
+  out.weapon = weapon;
+  out.headshot = (flags & 16) !== 0;
+  out.killed = (flags & 32) !== 0;
+  out.continuation = (flags & 64) !== 0;
+  out.id = v.getUint32(4, true);
+  out.round = v.getUint32(8, true);
+  out.life = v.getUint32(12, true);
+  out.victimLife = v.getUint32(16, true);
+  out.seq = v.getUint32(20, true);
+  out.ox = readFloat(v, 24);
+  out.oy = readFloat(v, 28);
+  out.oz = readFloat(v, 32);
+  out.tx = readFloat(v, 36);
+  out.ty = readFloat(v, 40);
+  out.tz = readFloat(v, 44);
+  out.damage = readFloat(v, 48);
+  return out;
 }

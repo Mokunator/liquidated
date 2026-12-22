@@ -242,7 +242,9 @@ export class Player {
   }
 
   tickWeapons(dt: number, now: number): void {
-    for (const id of WEAPON_IDS) {
+    for (let i = 0; i < WEAPON_IDS.length; i++) {
+      const id = WEAPON_IDS[i]!;
+      if (!this.owned[id]) continue;
       const st = this.weapons[id];
       if (st.cooldown > 0) st.cooldown -= dt;
       if (st.reload > 0) {

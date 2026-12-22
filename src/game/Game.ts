@@ -1,24 +1,28 @@
-import { GameAudio } from './audio/audio.ts';
+import type { GameAudio } from './audio/audio.ts';
+import type { Preview } from './preview.ts';
 import { DEG2RAD, KILL_HEAL, START_HEALTH, START_MULT } from './constants.ts';
 import { losClear } from './engine/collision.ts';
 import { Effects } from './engine/effects.ts';
 import { Gauntlet, killScore, waveClearBonus, weaponUnlockAfter } from './engine/gauntlet.ts';
-import { Input } from './engine/input.ts';
+import type { Input } from './engine/input.ts';
 import { FrameLoop, type Simulation } from './engine/loop.ts';
 import { MatchClock } from './engine/match.ts';
 import { clamp, damp } from './engine/math.ts';
-import { isPortrait, isTouchDevice, viewportSize } from './engine/mobile.ts';
-import { Renderer } from './engine/renderer.ts';
+import { isPortrait, viewportSize } from './engine/mobile.ts';
+import type { Renderer } from './engine/renderer.ts';
 import { TouchControls } from './engine/touch.ts';
 import type { Bot } from './entities/bots.ts';
 import { Player } from './entities/player.ts';
 import { SHOCK_RADIUS } from './entities/telegraphs.ts';
-import { createArena, PLAYER_SPAWN } from './maps/map.ts';
-import { Account } from './persistence/account.ts';
+import { createArena, PLAYER_SPAWN, type Arena, type ArenaId } from './maps/map.ts';
+import { buildScenery } from './maps/scenery.ts';
+import { OnlineGame } from './online.ts';
+import { wsUrl } from '../net/wallet.ts';
+import type { Account } from './persistence/account.ts';
 import { applyXp, rankForLevel } from './persistence/progression.ts';
 import { credits, points } from './ui/format.ts';
 import { Hud } from './ui/hud.ts';
-import { LobbyScene } from './ui/lobby.ts';
+import type { LobbyScene } from './ui/lobby.ts';
 import { Menus } from './ui/menus.ts';
 import { Shop } from './ui/shop.ts';
 import { BOSS_SHOCKWAVE } from './weapons/ballistics.ts';
@@ -27,25 +31,31 @@ import { FireControl } from './weapons/fireControl.ts';
 import { Viewmodel } from './weapons/viewmodel.ts';
 import { WEAPONS } from './weapons/weapons.ts';
 
+const NO_BOTS: readonly Bot[] = [];
+
 export class Game implements Simulation {
-  private readonly lifetime = new AbortController();
+  private readonly lifetime: AbortController;
   private readonly loop = new FrameLoop(this);
   private readonly clock = new MatchClock();
   private readonly waves = new Gauntlet();
   private readonly player = new Player();
-  private readonly arenas = { mirage: createArena('mirage'), apex: createArena('apex') };
-  private arena = localStorage.getItem('liquidated.arena') === 'apex' ? this.arenas.apex : this.arenas.mirage;
-  private get brushes() { return this.arena.brushes; }
-  private readonly audio = new GameAudio();
+  private soloId: ArenaId = localStorage.getItem('liquidated.arena') === 'apex' ? 'apex' : 'mirage';
+  private arena?: Arena;
+  private get brushes() { return this.arena!.brushes; }
+  private readonly audio: GameAudio;
   private readonly effects = new Effects();
-  private readonly mobile = isTouchDevice();
+  private readonly mobile: boolean;
   private readonly input: Input;
   private readonly touch?: TouchControls;
   private readonly renderer: Renderer;
   private readonly view: Viewmodel;
   private readonly lobby: LobbyScene;
-  private readonly account = new Account(this.lifetime.signal);
+  private readonly account: Account;
   private readonly menus: Menus;
+  private readonly online: OnlineGame;
+  private arming = false;
+  private practice = false;
+  private get playing() { return this.online.active || this.clock.playing; }
   private readonly shop: Shop;
   private readonly hud = new Hud(this.waves.bots.length);
   private readonly fire: FireControl;
@@ -60,41 +70,49 @@ export class Game implements Simulation {
   private lastX = 0;
   private lastY = 0;
   private waitingForLandscape = false;
+  private backgrounded = false;
   private hardcore = false;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new Renderer(canvas);
+  constructor(shared: { preview: Preview; lifetime: AbortController; account: Account; input: Input; audio: GameAudio }) {
+    this.lifetime = shared.lifetime;
+    this.account = shared.account;
+    this.audio = shared.audio;
+    this.renderer = shared.preview.renderer;
+    this.lobby = shared.preview.lobby;
     this.renderer.camera.rotation.order = 'YXZ';
-    this.input = new Input(canvas);
-    this.input.mobile = this.mobile;
+    this.input = shared.input;
+    this.mobile = this.input.mobile;
     const { signal } = this.lifetime;
     if (this.mobile) this.touch = new TouchControls(this.input, signal);
-    document.body.classList.toggle('touch', this.mobile);
     const { w, h } = viewportSize();
     this.view = new Viewmodel(w / h);
-    this.lobby = new LobbyScene(w / h, this.renderer.renderer.capabilities.getMaxAnisotropy(), this.mobile);
-    this.renderer.buildMaps(this.arenas, this.arena);
-    this.waves.spawns = this.arena.spawns;
     this.renderer.scene.add(this.effects.group);
-    this.renderer.spawnBots(this.waves.bots);
     this.fire = new FireControl({
-      player: this.player, bots: this.waves.bots, brushes: this.brushes, input: this.input,
+      player: this.player, bots: this.waves.bots, brushes: [], input: this.input,
       renderer: this.renderer, view: this.view, effects: this.effects, audio: this.audio,
       hud: this.hud, kill: this.kill,
     });
-    this.menus = new Menus(this.account, this.lobby, this.input, this.audio, signal);
+    this.menus = new Menus(this.account, this.lobby, this.input, this.audio, signal, {
+      arm: this.arm, join: this.join, practice: () => this.deploy(true), quality: value => this.renderer.configure(value),
+    });
+    this.online = new OnlineGame({
+      player: this.player, input: this.input, view: this.view, renderer: this.renderer,
+      audio: this.audio, effects: this.effects, fire: this.fire, hud: this.hud,
+      select: id => this.selectArena(id), changed: this.roomChanged,
+      failed: message => { this.leave(); this.menus.notice(message); },
+    });
+    for (const id of ['land-region', 'play-region']) document.getElementById(id)!.textContent = 'Public room · Up to 8 players';
     this.shop = new Shop(this.player, () => {
       this.fire.equip();
       this.resume();
       this.audio.drawClick();
     }, signal);
-    this.bind(canvas, signal);
+    this.bind(this.renderer.canvas, signal);
     this.syncUI();
     this.diagnostics();
   }
 
   start(): void {
-    this.renderer.prepare(this.lobby.scene, this.lobby.camera, this.view.scene, this.view.camera);
     this.loop.start();
     Object.assign(window, { __VECTOR_READY__: true });
   }
@@ -103,6 +121,7 @@ export class Game implements Simulation {
     if (this.lifetime.signal.aborted) return;
     this.loop.stop();
     this.lifetime.abort();
+    this.online.leave();
     this.release();
     this.input.dispose();
     this.audio.dispose();
@@ -114,8 +133,9 @@ export class Game implements Simulation {
 
   private bind(canvas: HTMLCanvasElement, signal: AbortSignal): void {
     const click = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('click', fn, { signal });
-    click('deploy', this.deploy);
-    click('play-again', this.deploy);
+    click('deploy', () => this.deploy());
+    click('play-again', () => this.deploy(this.practice));
+    click('room-cancel', this.leave);
     click('pause-btn', this.pause);
     click('pause-resume', this.resume);
     click('pause-exit', this.leave);
@@ -125,28 +145,24 @@ export class Game implements Simulation {
     click('rotate-cancel', this.leave);
     window.addEventListener('keydown', this.armoryKey, { capture: true, signal });
     const selector = document.querySelector<HTMLSelectElement>('#map-select')!;
-    selector.value = this.arena.id;
-    this.menus.setArena(this.arena.id);
+    selector.value = this.soloId;
+    this.menus.setArena(this.soloId);
     selector.addEventListener('change', () => {
-      if (this.clock.phase !== 'lobby') return;
+      if (this.clock.phase !== 'lobby' || this.online.active) return;
       const id = selector.value === 'apex' ? 'apex' : 'mirage';
-      if (id === this.arena.id) return;
-      this.arena = this.arenas[id];
-      this.waves.spawns = this.arena.spawns;
-      this.fire.setBrushes(this.brushes);
-      this.renderer.selectMap(this.arena);
+      this.soloId = id;
       this.menus.setArena(id);
       localStorage.setItem('liquidated.arena', id);
     }, { signal });
     canvas.addEventListener('pointerdown', e => {
-      if (this.clock.phase !== 'lobby' || this.dragId !== -1) return;
+      if (this.clock.phase !== 'lobby' || this.online.active || this.dragId !== -1) return;
       this.dragId = e.pointerId;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
       canvas.setPointerCapture(this.dragId);
     }, { signal });
     canvas.addEventListener('pointermove', e => {
-      if (this.dragId !== e.pointerId || this.clock.phase !== 'lobby') return;
+      if (this.dragId !== e.pointerId || this.clock.phase !== 'lobby' || this.online.active) return;
       this.lobby.addYaw((e.clientX - this.lastX) * 0.01, (e.clientY - this.lastY) * 0.01);
       this.lastX = e.clientX;
       this.lastY = e.clientY;
@@ -158,19 +174,87 @@ export class Game implements Simulation {
     window.addEventListener('resize', this.resize, { signal });
     window.visualViewport?.addEventListener('resize', this.resize, { signal });
     window.visualViewport?.addEventListener('scroll', this.resize, { signal });
-    window.addEventListener('blur', this.pause, { signal });
+    window.addEventListener('blur', () => {
+      if (this.mobile && this.playing && !this.clock.paused) this.backgrounded = true;
+      this.pause();
+    }, { signal });
     window.addEventListener('pagehide', e => {
       if (!e.persisted) this.dispose();
       else this.pause();
     }, { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); }, { signal });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (this.mobile && this.playing && !this.clock.paused) this.backgrounded = true;
+        this.pause();
+      } else if (this.backgrounded && this.playing && !this.shop.open) {
+        if (isPortrait()) this.waitingForLandscape = true;
+        else this.resume();
+      }
+    }, { signal });
+    window.addEventListener('pointerdown', () => {
+      if (this.playing && !this.clock.paused) this.audio.resumeIfInterrupted();
+    }, { signal, passive: true });
     document.addEventListener('pointerlockchange', () => {
-      if (this.mobile) return;
+      if (this.mobile || this.arming) return;
       if (!this.input.pointerLocked) this.pause();
-      else if (!this.clock.playing || this.clock.paused) this.release();
+      else if (!this.playing || this.clock.paused) this.release();
     }, { signal });
     document.addEventListener('pointerlockerror', this.pause, { signal });
   }
+
+  private selectArena(id: ArenaId) {
+    const newBots = !this.online.active && !this.renderer.botRigs.length;
+    if (newBots) this.renderer.spawnBots(this.waves.bots);
+    const switched = this.arena?.id !== id;
+    if (switched) {
+      this.arena = createArena(id);
+      this.waves.spawns = this.arena.spawns;
+      this.fire.setBrushes(this.brushes);
+      this.renderer.selectMap(id, buildScenery(this.arena, this.renderer.renderer.capabilities.getMaxAnisotropy()));
+    }
+    if (switched || newBots) this.renderer.prepare(this.lobby.scene, this.lobby.camera, this.view.scene, this.view.camera);
+    if (!this.online.active) void this.arena!.nav;
+    return this.brushes;
+  }
+
+  // Pointer lock and Web Audio need the original click, before guest sign-in.
+  private arm = (): void => {
+    this.arming = true;
+    this.audio.startMusic('combat');
+    if (!this.mobile) void this.input.requestLock();
+  };
+
+  private cancelArm = (): void => {
+    this.arming = false;
+    this.release();
+    this.audio.stopMusic();
+  };
+
+  join = (): void => {
+    if (!this.account.profile || this.playing) { this.cancelArm(); return; }
+    this.arming = this.practice = this.clock.paused = false;
+    this.input.reset();
+    this.effects.reset();
+    this.hud.reset();
+    this.hud.setMatchEnd(false, '', '');
+    for (const bot of this.waves.bots) bot.active = bot.alive = false;
+    this.renderer.syncBots(this.waves.bots, 0, 0);
+    this.online.start({
+      url: wsUrl(), region: '', token: this.account.sessionToken,
+      primary: this.account.primary, secondary: this.account.secondary,
+    });
+  };
+
+  private roomChanged = (): void => {
+    if (this.online.waiting) this.release();
+    if (this.online.ready) {
+      if (this.mobile && isPortrait()) {
+        this.waitingForLandscape = true;
+        this.pause();
+      } else if (!this.input.lookActive || document.hidden) this.pause();
+    }
+    this.syncUI();
+  };
 
   private resize = (): void => {
     this.renderer.resize();
@@ -183,28 +267,34 @@ export class Game implements Simulation {
   };
 
   private syncUI(): void {
-    const { paused, phase, playing } = this.clock;
+    const { paused, phase } = this.clock;
+    const lobby = phase === 'lobby' && !this.online.active;
+    const playing = this.online.active ? this.online.ready : this.clock.playing;
     const portrait = this.mobile && isPortrait();
-    this.input.enabled = playing && !paused;
+    this.input.enabled = playing && !paused && !portrait;
     this.loop.setInteractive(this.input.enabled);
-    document.body.classList.toggle('lobby', phase === 'lobby');
+    document.body.classList.toggle('lobby', lobby);
     document.body.classList.toggle('cursor-free', !playing || paused);
-    this.hud.setMenuVisible(phase === 'lobby');
-    document.getElementById('pause-menu')!.classList.toggle('hidden', !paused || this.shop.open || portrait);
+    this.hud.setMenuVisible(lobby);
+    document.getElementById('pause-menu')!.classList.toggle('hidden', !playing || !paused || this.shop.open || portrait);
     document.getElementById('pause-btn')!.classList.toggle('hidden', !this.mobile || !playing || paused || portrait);
     document.getElementById('rotate-prompt')!.classList.toggle('hidden', !playing || !portrait);
     this.touch?.setVisible(playing && !paused && !portrait);
   }
 
-  private deploy = (): void => {
-    if (!this.account.profile || this.clock.playing) return;
+  private deploy = (practice = false): void => {
+    if (!this.account.profile || this.playing) return;
+    this.practice = practice;
+    this.selectArena(this.soloId);
+    this.hud.setOnline(false, this.mobile);
+    this.hud.setPractice(practice);
     this.input.reset();
     this.effects.reset();
     this.hud.reset();
     this.hud.setMatchEnd(false, '', '');
     this.time = this.combo = this.comboT = this.bossTime = 0;
     this.cue = '';
-    this.hardcore = this.menus.hardcore.checked;
+    this.hardcore = !practice && this.menus.hardcore.checked;
     this.clock.start(this.hardcore ? 10 : START_MULT);
     const p = this.player;
     p.gauntletStart(this.account.accent, this.hardcore ? 50 : START_HEALTH);
@@ -255,7 +345,7 @@ export class Game implements Simulation {
   };
 
   private pause = (): void => {
-    if (!this.clock.playing || this.clock.paused) return;
+    if (!this.playing || this.clock.paused) return;
     this.clock.paused = true;
     this.audio.setMusicPaused(true);
     this.release();
@@ -263,8 +353,8 @@ export class Game implements Simulation {
   };
 
   private resume = (): void => {
-    if (!this.clock.paused) return;
-    this.waitingForLandscape = false;
+    if (!this.clock.paused || document.hidden || (this.mobile && isPortrait())) return;
+    this.backgrounded = this.waitingForLandscape = false;
     this.shop.hide();
     this.input.reset();
     this.clock.paused = false;
@@ -274,8 +364,15 @@ export class Game implements Simulation {
   };
 
   private leave = (): void => {
-    if (this.clock.playing && this.clock.score) this.bank(false);
-    this.waitingForLandscape = false;
+    if (this.online.active) {
+      this.online.leave();
+      void this.account.reloadProfile().then(() => {
+        if (!this.lifetime.signal.aborted) this.menus.refreshProfile();
+      });
+    } else if (this.clock.playing && this.clock.score) this.bank(false);
+    this.practice = false;
+    this.hud.setPractice(false);
+    this.backgrounded = this.waitingForLandscape = false;
     this.shop.hide();
     this.clock.leave();
     this.hud.setMatchEnd(false, '', '');
@@ -298,6 +395,7 @@ export class Game implements Simulation {
   }
 
   private bank(final: boolean): void {
+    if (this.practice || this.online.active) return;
     void this.account.bank(this.clock.score, final, this.player.kills, this.player.headshots).then(() => {
       if (!this.lifetime.signal.aborted) this.menus.refreshBoard();
     });
@@ -309,11 +407,15 @@ export class Game implements Simulation {
       if (this.clock.paused) this.resume();
       else this.pause();
     }
-    if (this.clock.playing && !this.clock.paused && this.input.lookActive) this.fire.look(dt);
+    if (this.input.enabled && this.input.lookActive && this.player.alive) this.fire.look(dt, !this.online.active);
     else this.input.consumeMouse();
   }
 
   simulate(dt: number): void {
+    if (this.online.active) {
+      this.online.tick(this.input.enabled && this.input.lookActive, this.menus.autoFire);
+      return;
+    }
     if (!this.clock.playing || this.clock.paused || !this.input.lookActive) return;
     const p = this.player, input = this.input;
     this.time += dt;
@@ -346,7 +448,7 @@ export class Game implements Simulation {
     const bots = this.waves.bots;
     for (const bot of bots) {
       if (!bot.active) continue;
-      const shot = bot.tick(dt, this.brushes, this.arena.nav.points, this.arena.nav.edges, this.waves.targets, bots);
+      const shot = bot.tick(dt, this.brushes, this.arena!.nav.points, this.arena!.nav.edges, this.waves.targets, bots);
       if (!bot.alive) {
         if (bot.deathTime > 1.4) bot.active = false;
         continue;
@@ -412,7 +514,7 @@ export class Game implements Simulation {
   };
 
   private gainXP(amount: number): void {
-    if (applyXp(this.account.profile!.stats, amount)) this.audio.levelUp();
+    if (!this.practice && applyXp(this.account.profile!.stats, amount)) this.audio.levelUp();
   }
 
   private advanceWave(): void {
@@ -445,12 +547,14 @@ export class Game implements Simulation {
   }
 
   draw(dt: number, alpha: number): void {
-    if (this.clock.phase === 'lobby') {
+    const online = this.online.active;
+    if (this.clock.phase === 'lobby' && !online) {
+      if (document.hidden) return;
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
       return;
     }
-    if (this.clock.paused || !this.clock.playing) return;
+    if (!this.input.enabled) return;
     const p = this.player, cam = this.renderer.camera;
     cam.position.set(
       p.prevPos.x + (p.pos.x - p.prevPos.x) * alpha,
@@ -467,16 +571,23 @@ export class Game implements Simulation {
       cam.fov = damp(cam.fov, target, 20, dt);
       cam.updateProjectionMatrix();
     }
-    this.renderer.syncBots(this.waves.bots, alpha, dt);
+    if (online) {
+      this.online.draw(dt);
+      const offset = this.online.offset;
+      cam.position.x += offset.x;
+      cam.position.y += offset.y;
+      cam.position.z += offset.z;
+    } else this.renderer.syncBots(this.waves.bots, alpha, dt);
     this.renderer.syncPlayerShadow(p.pos.x, p.pos.y, p.pos.z, p.alive && p.onGround);
     this.effects.update(dt);
     this.view.update(dt, this.fire.lookX, this.fire.lookY, p.speed, p.onGround, p.alive, p.ads);
     this.renderer.render(this.view.scene, this.view.camera, p.alive);
+    this.renderer.measure(this.loop.frameMs);
     const gap = (4 + Math.min(18, p.speed * 0.045) + Math.abs(p.punchP) * 180 + Math.abs(p.punchY) * 180
       + (p.onGround ? 0 : 8) + (p.state.sprayIndex ? 2 : 0)) * (1 - p.ads * 0.45);
-    this.hud.update(dt, p, this.waves.bots, this.effects.popups, cam, this.input.scoreboard,
+    this.hud.update(dt, p, online ? NO_BOTS : this.waves.bots, this.effects.popups, cam, this.input.scoreboard,
       this.loop.fps, this.loop.frameMs, this.loop.tickRate, gap);
-    this.hud.setRoundHud(this.clock.phaseTime, this.clock.score, this.waves.quota - this.waves.killed, p.cash);
+    if (!online) this.hud.setRoundHud(this.clock.phaseTime, this.clock.score, this.waves.quota - this.waves.killed, p.cash);
   }
 
   private diagnostics(): void {
@@ -499,7 +610,10 @@ export class Game implements Simulation {
         owned: Object.keys(p.owned).filter(id => p.owned[id as keyof typeof p.owned]),
         fps: this.loop.fps, frameMs: this.loop.frameMs, tickRate: this.loop.tickRate,
         pixelRatio: gl.getPixelRatio(), draws: gl.info.render.calls, triangles: gl.info.render.triangles, ...gl.info.memory,
-        mode: clock.phase === 'lobby' ? 'lobby' : 'play', arena: this.arena.id, phase: clock.phase, phaseTime: clock.phaseTime,
+        mode: this.online.active ? 'tdm' : clock.phase === 'lobby' ? 'lobby' : this.practice ? 'practice' : 'play',
+        quality: this.renderer.quality, arena: this.playing ? this.arena?.id : this.soloId,
+        phase: this.online.frame?.phase ?? clock.phase, phaseTime: this.online.frame?.phaseTime ?? clock.phaseTime,
+        online: this.online.active ? this.online.diagnostics() : null,
         paused: clock.paused, round: clock.round, quota: this.waves.quota, remaining: this.waves.quota - this.waves.killed,
         multiplier: clock.multiplier, unbanked: clock.score, aimAssist: this.input.aimAssist,
         bots: this.waves.bots.map(b => ({ id: b.id, ...b.pos, active: b.active, alive: b.alive, kind: b.kind,

@@ -9,10 +9,19 @@
 .entry .kicker img { width: clamp(42px, 4.1vw, 88px); transform: translateY(-5%); }
 .entry h1 { font-size: min(11.4vw, 23vh); line-height: 0.9; margin: 0 0 0 -0.025em; letter-spacing: -0.025em; text-shadow: 0 6px 34px #080e1a6e; }
 .entry h1 span { color: var(--mint); }
-.entry > p { font-size: clamp(16px, 1.3vw, 24px); line-height: 1.55; color: #d6e1ea; margin: 3.1vh 0 5vh; }
-#land-auth, #land-play { width: clamp(275px, 25vw, 450px); }
-#land-auth { display: grid; gap: 12px; }
-#land-status { position: absolute; margin: 15px 0 0; max-width: 410px; font-size: 14px; color: var(--gold); overflow-wrap: anywhere; }
+.entry > p { font-size: clamp(16px, 1.3vw, 24px); line-height: 1.55; color: #d6e1ea; margin: 3.1vh 0 3.5vh; }
+#land-auth { width: clamp(275px, 25vw, 450px); }
+#connect-wallet { margin-top: 6px; min-height: 36px; padding-inline: 12px; }
+.region {
+  display: block;
+  margin: 8px 0 clamp(14px, 2.1vh, 24px);
+  font-size: clamp(12px, 0.9vw, 16px);
+  color: var(--soft);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#land-status, #play-status { color: var(--gold); overflow-wrap: anywhere; }
+#land-status { position: absolute; margin: 8px 0 0; max-width: 410px; font-size: 14px; }
 .social {
   position: absolute;
   left: max(7.5vw, var(--sl));
@@ -94,7 +103,15 @@
 .mission .kicker { color: var(--mint); font-size: clamp(12px, 0.96vw, 18px); letter-spacing: 0.18em; }
 .mission .hero { margin: 0.12em 0 0 -0.018em; font-size: clamp(54px, min(5vw, 8.5vh), 106px); white-space: nowrap; text-shadow: 0 3px 18px #0408127a; }
 .mission-copy { margin: 1.3vh 0 clamp(20px, 4.3vh, 56px); font-size: clamp(14px, 1.04vw, 20px); color: #e2e9f1; text-shadow: 0 1px 5px var(--ink); }
-.mission-copy strong { color: var(--pale); }
+.entry strong, .mission-copy strong { color: var(--pale); }
+#play-status:not(:empty) { margin-bottom: 14px; }
+#play-tdm .hero { white-space: normal; line-height: 0.94; }
+.mission .outline { gap: 8px; }
+.mission .outline small { color: var(--soft); font-size: 12px; font-weight: 500; text-align: right; }
+.mission .outline + .outline { margin-top: clamp(8px, 1.3vh, 16px); }
+#play-solo .kicker { min-height: 34px; letter-spacing: 0.12em; }
+#play-solo .kicker .icon { width: 16px; height: 16px; transform: rotate(180deg); }
+#play-solo .kicker:hover { color: var(--pale); }
 .map-card {
   height: clamp(100px, 15vh, 194px);
   border-radius: 6px;
@@ -219,12 +236,19 @@
 #creator-callsign-status { margin: 7px 0 0; }
 #creator-save { margin-top: clamp(18px, 3.8vh, 42px); }
 #creator-form:has(#creator-save:enabled) .note { color: var(--pale); }
+#player-callsign { margin-bottom: 0; }
+#change-callsign { margin: 4px 0 0; min-height: 32px; }
+#cancel-rename { margin-top: 8px; min-height: 32px; }
 .profile-grid { display: grid; grid-template-columns: repeat(2, 1fr); margin-bottom: 22px; }
 .profile-grid > div { border-top: 1px solid var(--line); padding: 15px 0 11px; font-size: 13px; }
 .text-link { display: block; color: var(--soft); margin: 19px auto 0; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; padding: 12px 0; font-size: 14px; font-weight: 580; }
 .setting output, .keymap dd { color: var(--pale); }
 .setting input[type='range'] { grid-column: 1 / -1; width: 100%; }
+#quality { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 5px; background: #14212b; }
+#quality:hover { border-color: var(--mint); }
+#room-status { z-index: 15; }
+#room-message { color: var(--soft); line-height: 1.45; }
 .keymap { display: grid; grid-template-columns: 1fr auto; row-gap: 9px; padding: 20px 0 0; border-top: 1px solid var(--line); margin-top: 12px; color: #d6e0ed; font-size: 13px; }
 .keymap dd { text-align: right; font-weight: 620; }
 .keymap + button { margin-top: 23px; }

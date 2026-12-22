@@ -4,12 +4,20 @@
   .entry .kicker img { width: 34px; }
   .entry h1 { font-size: min(11.5vw, 23vh); }
   .entry > p { margin: 2.5vh 0 4vh; font-size: 14px; line-height: 1.35; }
-  #land-auth, #land-play { width: min(34vw, 280px); gap: 7px; }
-  #land-status { font-size: 11px; margin-top: 6px; }
+  #land-auth { width: min(34vw, 280px); }
+  #connect-wallet { min-height: 28px; margin-top: 2px; font-size: 11px; }
+  #land-status { position: static; font-size: 11px; margin-top: 4px; }
+  #landing:has(#land-status:not(:empty)) .social { display: none; }
+  .region { margin: 4px 0 8px; font-size: 11px; }
   .social { bottom: max(var(--sb), 2.2vh); font-size: 11px; }
   .social svg { width: 14px; height: 14px; }
   .identity .icon { width: 29px; height: 29px; padding: 5px; }
   .mission { width: min(31vw, 316px); bottom: max(var(--bottom), 6.2vh); }
+  .mission:has(#play-status:not(:empty)) { bottom: var(--bottom); overflow-y: auto; touch-action: pan-y; pointer-events: auto; scrollbar-width: thin; }
+  #play-status:not(:empty) { margin-bottom: 6px; }
+  .mission .outline small { font-size: 10px; }
+  .mission .outline + .outline { margin-top: 6px; }
+  #play-solo .kicker { min-height: 26px; }
   .mission .kicker { font-size: 10px; }
   .bars { width: 3px; height: 10px; box-shadow: 5px 0, 10px 0; margin-right: 10px; }
   .mission .hero { font-size: min(5.85vw, 10.7vh); }
@@ -85,8 +93,9 @@
   .entry .kicker img { width: 36px; }
   .entry h1 { font-size: min(19.8vw, 98px); }
   .entry > p { margin: 2vh 0 3vh; font-size: 15px; line-height: 1.4; }
-  #land-auth, #land-play { width: 100%; gap: 9px; }
+  #land-auth { width: 100%; }
   #land-status { margin: 8px 0; font-size: 12px; }
+  .region { margin: 6px 0 11px; font-size: 12px; }
   .social { display: none; }
   #menu {
     --bottom: max(2.5vh, var(--sb));
@@ -164,6 +173,7 @@
   #mute { display: none; }
   .identity { border: none; margin: 0; padding: 0; }
   .mission { width: 33vw; }
+  .mission .outline { padding-inline: 9px; font-size: 11px; gap: 5px; }
   .mission-copy { margin-bottom: 7px; }
   .mission .hero { font-size: 6vw; }
   .risk { padding: 8px 0; }

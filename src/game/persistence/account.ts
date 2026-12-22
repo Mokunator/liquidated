@@ -46,14 +46,15 @@ export class Account {
   }
 
   get accent(): number { return VISOR_COLORS[this.cosmetics.visor]; }
+  get sessionToken(): string { return this.token; }
 
-  async restore(): Promise<boolean> {
+  async restore(redirect = true): Promise<boolean> {
     const session = readStoredSession();
-    if (!session) { location.replace('/'); return false; }
-    const result = await fetchSessionProfile(session.token, this.signal);
-    if (!result) {
-      clearStoredSession();
-      location.replace('/');
+    const result = session && await fetchSessionProfile(session.token, this.signal);
+    if (this.signal.aborted) return false;
+    if (!session || !result) {
+      if (session) clearStoredSession();
+      if (redirect) location.replace('/');
       return false;
     }
     this.token = session.token;
@@ -61,6 +62,17 @@ export class Account {
     if (this.wallet) writeStoredSession(this.token, this.wallet);
     if (result.profile) this.apply(result.profile as PlayerProfile);
     return true;
+  }
+
+  /** A results refresh must never sign the player out or navigate away. */
+  async reloadProfile(): Promise<void> {
+    const token = this.token;
+    if (!token || this.signal.aborted) return;
+    const result = await fetchSessionProfile(token, this.signal).catch(() => null);
+    if (!result?.profile || this.signal.aborted || token !== this.token) return;
+    const best = this.best;
+    this.apply(result.profile as PlayerProfile);
+    this.best = Math.max(best, this.best);
   }
 
   private apply(profile: PlayerProfile): void {

@@ -1,202 +1,193 @@
 import {
-  decodeBinaryMessage,
-  encodeInput,
-  encodePing,
-  isBinaryPayload,
+  BIN_EVENT, BIN_PONG, BIN_SNAPSHOT, decodeEvent, decodePingTime, decodeServerTime,
+  encodeInput, encodePing, INPUT_BYTES,
 } from './binary.ts';
-import type { InputMsg, ServerMsg, SnapshotMsg } from './protocol.ts';
-import { wsUrl } from './wallet.ts';
+import {
+  emptyEvent, PROTOCOL_VERSION, RECONNECT_MS,
+  type CombatEvent, type InputMsg, type LobbyPlayer, type ServerMsg, type SnapshotMsg,
+} from './protocol.ts';
+import { SnapshotBuffer } from './snapshots.ts';
+import { apiBase } from './wallet.ts';
+import type { WeaponId } from '../game/types.ts';
 
-const PING_EVERY_MS = 2000;
+export interface Connection {
+  url: string;
+  region: string;
+  token: string;
+  primary: WeaponId;
+  secondary: WeaponId;
+}
 
+export interface ArenaListener {
+  status(message: string, waiting: boolean): void;
+  joined(slot: number, resumed: boolean): void;
+  roster(players: LobbyPlayer[]): void;
+  snapshot(frame: SnapshotMsg): void;
+  event(event: CombatEvent): void;
+  failed(message: string): void;
+}
+
+/** A client owns exactly one connection. An explicit leave cancels ticket
+ * requests, backoff and heartbeat before a later join can create a new one. */
 export class NetClient {
-  private ws: WebSocket | null = null;
-  private pingTimer = 0;
-  connected = false;
-  pingMs = 0;
-  onMessage: ((msg: ServerMsg) => void) | null = null;
-  onStatus: ((connected: boolean) => void) | null = null;
+  readonly frames = new SnapshotBuffer();
+  private readonly writer = new DataView(new ArrayBuffer(INPUT_BYTES));
+  private readonly event = emptyEvent();
+  private readonly listener: ArenaListener;
+  private socket?: WebSocket;
+  private connection?: Connection;
+  private ticket?: AbortController;
+  private heartbeat = 0;
+  private retry = 0;
+  private retryUntil = 0;
+  private lastUpdate = 0;
+  private lastEvent = 0;
+  private seated = false;
+  private ready = false;
 
-  connect(): void {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
-    const ws = new WebSocket(wsUrl());
+  constructor(listener: ArenaListener) { this.listener = listener; }
+
+  connect(connection: Connection): void {
+    this.leave();
+    this.connection = connection;
+    this.listener.status('Joining Team Deathmatch…', false);
+    this.open();
+  }
+
+  private open(): void {
+    const connection = this.connection;
+    if (!connection) return;
+    this.frames.reset();
+    this.lastUpdate = performance.now();
+    let ws: WebSocket;
+    try { ws = this.socket = new WebSocket(connection.url); }
+    catch { this.fail('Invalid match server address.'); return; }
     ws.binaryType = 'arraybuffer';
-    this.ws = ws;
-    ws.addEventListener('open', () => {
-      this.connected = true;
-      this.onStatus?.(true);
-      this.startPing();
-    });
-    ws.addEventListener('close', () => {
-      this.connected = false;
-      this.stopPing();
-      this.onStatus?.(false);
-      window.setTimeout(() => this.connect(), 1200);
-    });
-    ws.addEventListener('message', (ev) => {
+    ws.onopen = () => this.ping();
+    ws.onclose = e => {
+      if (this.socket !== ws) return;
+      if (e.code === 1000 || e.code === 1008) this.fail('Disconnected from the room.');
+      else this.reconnect();
+    };
+    ws.onmessage = message => {
+      if (this.socket !== ws) return;
+      const now = performance.now();
+      this.lastUpdate = now;
       try {
-        if (typeof ev.data !== 'string' && isBinaryPayload(ev.data as ArrayBuffer)) {
-          const decoded = decodeBinaryMessage(ev.data as ArrayBuffer);
-          if (!decoded) return;
-          if (decoded.kind === 'pong') {
-            this.pingMs = Math.max(0, performance.now() - decoded.clientTime);
-            return;
-          }
-          if (decoded.kind === 'snapshot') this.onMessage?.(decoded.snap);
+        if (typeof message.data === 'string') {
+          this.control(JSON.parse(message.data) as ServerMsg, ws, connection);
           return;
         }
-        this.onMessage?.(JSON.parse(String(ev.data)) as ServerMsg);
-      } catch {
-        /* ignore malformed frames */
+        const data = new DataView(message.data as ArrayBuffer);
+        const kind = data.getUint8(0);
+        if (kind === BIN_PONG) this.frames.sync(decodePingTime(data), decodeServerTime(data), now);
+        else if (kind === BIN_SNAPSHOT && this.ready) this.listener.snapshot(this.frames.push(data, now));
+        else if (kind === BIN_EVENT && this.ready) {
+          const event = decodeEvent(data, this.event);
+          if (event.id <= this.lastEvent) return;
+          this.lastEvent = event.id;
+          this.listener.event(event);
+        }
+      } catch (err) {
+        console.error('Arena frame error', err);
+        this.fail('Could not read the match. Refresh to try again.');
       }
-    });
+    };
+    this.heartbeat = window.setInterval(this.ping, 1000);
   }
 
-  send(msg: Record<string, unknown> | InputMsg): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    if ((msg as InputMsg).type === 'input') {
-      this.ws.send(encodeInput(msg as InputMsg, this.pingMs));
+  private ping = (): void => {
+    const ws = this.socket, now = performance.now();
+    if (now - this.lastUpdate > 4000 || (this.retryUntil && now >= this.retryUntil)) {
+      this.reconnect();
       return;
     }
-    this.ws.send(JSON.stringify(msg));
-  }
+    if (ws?.readyState === WebSocket.OPEN) ws.send(encodePing(now));
+  };
 
-  private startPing(): void {
-    this.stopPing();
-    this.sendPing();
-    this.pingTimer = window.setInterval(() => this.sendPing(), PING_EVERY_MS);
-  }
-
-  private stopPing(): void {
-    if (this.pingTimer) window.clearInterval(this.pingTimer);
-    this.pingTimer = 0;
-  }
-
-  private sendPing(): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(encodePing(performance.now()));
-  }
-}
-
-interface SnapFrame {
-  recv: number;
-  snap: SnapshotMsg;
-}
-
-export class SnapshotBuffer {
-  private frames: SnapFrame[] = [];
-  private sampled: SnapshotMsg | null = null;
-  private sampledFighters: SnapshotMsg['fighters'] = [];
-  private delayMs = 70;
-  private lastRecv = 0;
-  private jitter = 0;
-
-  push(snap: SnapshotMsg): void {
-    const now = performance.now();
-    if (this.lastRecv > 0) {
-      const gap = now - this.lastRecv;
-      this.jitter = this.jitter * 0.85 + Math.abs(gap - 25) * 0.15;
-      this.delayMs = Math.max(60, Math.min(80, 60 + this.jitter * 0.35));
-    }
-    this.lastRecv = now;
-    this.frames.push({ recv: now, snap });
-    if (this.frames.length > 24) this.frames.shift();
-  }
-
-  sample(delayMs = this.delayMs): SnapshotMsg | null {
-    if (this.frames.length === 0) return null;
-    const now = performance.now();
-    const target = now - delayMs;
-    let prev = this.frames[0]!;
-    let next = this.frames[this.frames.length - 1]!;
-    for (let i = 0; i < this.frames.length; i++) {
-      const frame = this.frames[i]!;
-      if (frame.recv <= target) prev = frame;
-      if (frame.recv >= target) {
-        next = frame;
+  private control(msg: ServerMsg, ws: WebSocket, connection: Connection): void {
+    switch (msg.type) {
+      case 'welcome':
+        if (msg.version !== PROTOCOL_VERSION || connection.region && connection.region !== msg.region) {
+          return this.fail('This arena and client do not match. Refresh to try again.');
+        }
+        void this.admit(ws, connection, msg.region);
         break;
-      }
+      case 'waiting':
+        this.retryUntil = 0;
+        this.listener.status(`Room full · Waiting for a seat (position ${msg.position})`, true);
+        break;
+      case 'joined':
+        this.ready = this.seated = true;
+        this.retryUntil = 0;
+        if (!msg.resumed) this.lastEvent = 0;
+        this.listener.joined(msg.slot, msg.resumed);
+        break;
+      case 'roster': this.listener.roster(msg.players); break;
+      case 'error': this.fail(msg.message); break;
     }
-
-    const latest = this.frames[this.frames.length - 1]!;
-    if (target > latest.recv) {
-      const extra = Math.min(0.05, (target - latest.recv) / 1000);
-      return this.writeSample(latest.snap, latest.snap, 1, extra);
-    }
-    if (prev === next || next.recv === prev.recv) return next.snap;
-    const t = Math.max(0, Math.min(1, (target - prev.recv) / (next.recv - prev.recv)));
-    return this.writeSample(prev.snap, next.snap, t, 0);
   }
 
-  private writeSample(aSnap: SnapshotMsg, bSnap: SnapshotMsg, t: number, extra: number): SnapshotMsg {
-    if (!this.sampled) {
-      this.sampled = {
-        ...bSnap,
-        fighters: this.sampledFighters,
-        lobby: bSnap.lobby,
-        events: bSnap.events,
-      };
+  private async admit(ws: WebSocket, connection: Connection, region: string): Promise<void> {
+    const abort = this.ticket = new AbortController();
+    try {
+      const res = await fetch(`${apiBase()}/arena/ticket`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: connection.token, region }), signal: abort.signal,
+      });
+      if (ws !== this.socket) return;
+      if (res.status === 401) return this.fail('Session expired. Sign in again.');
+      if (!res.ok) throw new Error('Ticket unavailable');
+      const { ticket } = await res.json();
+      if (ws !== this.socket || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({
+        type: 'join', version: PROTOCOL_VERSION, ticket, resume: this.seated, lastEvent: this.lastEvent,
+        primary: connection.primary, secondary: connection.secondary,
+      }));
+    } catch {
+      if (ws === this.socket && !abort.signal.aborted) this.reconnect();
     }
-    this.sampled.t = bSnap.t;
-    this.sampled.phase = bSnap.phase;
-    this.sampled.phaseTime = bSnap.phaseTime;
-    this.sampled.scoreEmerald = bSnap.scoreEmerald;
-    this.sampled.scoreCrimson = bSnap.scoreCrimson;
-    this.sampled.round = bSnap.round;
-    this.sampled.banner = bSnap.banner;
-    this.sampled.online = bSnap.online;
-    this.sampled.humans = bSnap.humans;
-    this.sampled.queue = bSnap.queue;
-    this.sampled.lobby = bSnap.lobby;
-    this.sampled.events = bSnap.events;
-    const count = bSnap.fighters.length;
-    while (this.sampledFighters.length < count) {
-      this.sampledFighters.push({ ...bSnap.fighters[this.sampledFighters.length]! });
-    }
-    this.sampledFighters.length = count;
-    for (let i = 0; i < count; i++) {
-      const b = bSnap.fighters[i]!;
-      const a = aSnap.fighters[i] ?? b;
-      const out = this.sampledFighters[i]!;
-      out.id = b.id;
-      out.kind = b.kind;
-      out.name = b.name;
-      out.team = b.team;
-      out.x = a.x + (b.x - a.x) * t + b.vx * extra;
-      out.y = a.y + (b.y - a.y) * t + b.vy * extra;
-      out.z = a.z + (b.z - a.z) * t + b.vz * extra;
-      out.yaw = lerpAngle(a.yaw, b.yaw, t);
-      out.pitch = a.pitch + (b.pitch - a.pitch) * t;
-      out.vx = b.vx;
-      out.vy = b.vy;
-      out.vz = b.vz;
-      out.health = b.health;
-      out.armor = b.armor;
-      out.alive = b.alive;
-      out.onGround = b.onGround;
-      out.crouching = b.crouching;
-      out.weapon = b.weapon;
-      out.mag = b.mag;
-      out.reserve = b.reserve;
-      out.reload = b.reload;
-      out.height = b.height;
-      out.eye = b.eye;
-      out.kills = b.kills;
-      out.deaths = b.deaths;
-      out.headshots = b.headshots;
-      out.cash = b.cash;
-      out.primary = b.primary;
-      out.secondary = b.secondary;
-      out.cosmetics = b.cosmetics;
-    }
-    this.sampled.fighters = this.sampledFighters;
-    return this.sampled;
   }
-}
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
+  input(cmd: InputMsg): void {
+    const ws = this.socket;
+    if (!this.ready || ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 4096) return;
+    ws.send(encodeInput(cmd, this.writer));
+  }
+
+  private reconnect(): void {
+    this.close(false);
+    const now = performance.now();
+    this.retryUntil ||= now + (this.seated ? RECONNECT_MS : 4500);
+    if (now >= this.retryUntil) return this.fail('Room unavailable. Check your connection and try again.');
+    this.listener.status(this.seated ? 'Reconnecting to your seat…' : 'Connecting to the room…', false);
+    this.retry = window.setTimeout(() => this.open(), 350);
+  }
+
+  private fail(message: string): void {
+    this.leave();
+    this.listener.failed(message);
+  }
+
+  private close(deliberate: boolean): void {
+    window.clearInterval(this.heartbeat);
+    window.clearTimeout(this.retry);
+    this.ticket?.abort();
+    this.ticket = undefined;
+    const ws = this.socket;
+    this.socket = undefined;
+    this.ready = false;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    if (deliberate && ws.readyState === WebSocket.OPEN) ws.send('{"type":"leave"}');
+    ws.close();
+  }
+
+  leave(): void {
+    this.close(true);
+    this.frames.reset();
+    this.connection = undefined;
+    this.seated = false;
+    this.retryUntil = this.lastEvent = 0;
+  }
 }

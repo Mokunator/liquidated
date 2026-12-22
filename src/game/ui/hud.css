@@ -152,6 +152,139 @@ kbd { display: inline-block; border: 1px solid #cbe4ff52; padding: 3px 5px; font
 #scoreboard :is(th, td):first-child { text-align: left; }
 #scoreboard .you { color: var(--mint); }
 
+#hud:not(.practice) .practice-label,
+#hud.practice .match-points:not(.practice-label),
+#hud:not(.online) :is(#tdm-hud, #tdm-pause-note),
+#hud.online :is(#top-center, #countdown, #buy-btn, #buy-menu, #match-end, #scoreboard, #hp-layer, #chevron-layer),
+#hud.tdm-dead :is(#scope, #crosshair, #reload-hint),
+#hud.tdm-results :is(#tdm-toggle, #scope, #crosshair, #reload-hint, #hitmarker, #kill-banner, #killfeed, #hurt, #hit-dir, .readout) {
+  display: none;
+}
+#hud.online {
+  --tdm-top: max(var(--st), clamp(8px, 2vh, 24px));
+  --own-team: var(--mint);
+}
+#hud.online[data-team="crimson"] { --own-team: var(--red); }
+#hud.online #pause-menu { padding: var(--st) var(--sr) var(--sb) var(--sl); overflow: auto; }
+#hud.online #pause-title { margin-bottom: 8px; }
+#tdm-pause-note { margin-bottom: clamp(12px, 2.5vh, 24px); }
+#hud.online #killfeed {
+  z-index: 2;
+  width: min(28%, 460px);
+  grid-template-columns: minmax(0, 1fr);
+}
+#hud.online .feed-item, #hud.online #kill-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hud.online .feed-item { border-right-color: var(--soft); }
+#hud.online .feed-item.mine { border-right-color: var(--own-team); color: var(--own-team); }
+
+/* Keep the score strip above the scope and touch surface, below the pause controls. */
+#tdm-hud {
+  position: absolute;
+  inset: var(--tdm-top) max(var(--sr), var(--gutter)) max(var(--sb), 8px) max(var(--sl), var(--gutter));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+#hud.tdm-results #tdm-hud { visibility: visible; }
+#tdm-hud .emerald { --squad: var(--mint); }
+#tdm-hud .crimson { --squad: var(--red); }
+#tdm-scores {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr clamp(66px, 5.5vw, 94px) 1fr;
+  width: min(100%, clamp(356px, 31vw, 510px));
+  height: clamp(42px, 5.6vh, 66px);
+  background: var(--plate);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 10px 100%);
+  font: 700 clamp(16px, min(2.4vh, 1.5vw), 24px)/1 var(--display);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+.tdm-team { display: flex; align-items: center; gap: 0.42em; padding-inline: 0.55em; color: var(--squad); border-top: 2px solid; }
+.tdm-team.emerald { justify-content: flex-end; background: linear-gradient(90deg, transparent, #00e6761f); }
+.tdm-team.crimson { background: linear-gradient(-90deg, transparent, #ff6c6321); }
+.tdm-team b { font-size: 1.5em; }
+.tdm-you { display: none; color: var(--ink); background: var(--squad); padding: 3px 4px; border-radius: 2px; text-shadow: none; font: 850 clamp(9px, 1.1vh, 12px)/1 var(--type); letter-spacing: 0; }
+#hud[data-team="emerald"] .emerald .tdm-you, #hud[data-team="crimson"] .crimson .tdm-you { display: block; }
+#tdm-clock { display: grid; place-items: center; border-top: 2px solid #86a3c54d; background: #0207119c; font-size: 1.25em; }
+#tdm-network {
+  max-width: 100%;
+  padding: 5px 12px;
+  background: #0c1322db;
+  border-radius: 0 0 4px 4px;
+  font: 600 clamp(10px, 1.2vh, 13px)/1.2 var(--type);
+  color: #d2dce9;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#tdm-toggle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 60px;
+  height: 39px;
+  background: #081220df;
+  border: 1px solid #e1ecff45;
+  border-radius: 5px;
+  font: 750 12px/1 var(--type);
+  pointer-events: auto;
+}
+#tdm-toggle[aria-expanded="true"] { border-color: var(--own-team); color: var(--own-team); }
+#tdm-alerts { display: flex; gap: 6px; text-align: center; text-transform: uppercase; }
+#tdm-alerts span { margin-top: clamp(6px, 1.6vh, 20px); padding: 0.25em 0.65em; background: var(--plate); font: 700 clamp(18px, 2.7vh, 34px)/1.05 var(--display); letter-spacing: 0.045em; }
+#tdm-network:empty, #tdm-alerts span:empty { display: none; }
+#tdm-life { color: var(--pale); }
+#hud.tdm-dead #tdm-life { color: white; border-bottom: 2px solid var(--red); }
+#tdm-board {
+  margin: auto 0;
+  width: min(86%, 740px);
+  padding: clamp(10px, 2.4vh, 28px) clamp(14px, 2vw, 34px);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+#tdm-board header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 1.7vh; }
+#tdm-title { color: var(--squad, white); font-size: clamp(24px, 4.3vh, 48px); }
+#tdm-detail { text-align: right; color: var(--soft); font: 750 clamp(11px, 1.4vh, 15px)/1.2 var(--type); text-transform: uppercase; letter-spacing: 0.06em; }
+#tdm-board table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: right; font: 600 clamp(12px, 1.8vh, 16px)/1.2 var(--type); }
+#tdm-board :is(th, td) { padding: clamp(3px, 0.9vh, 11px) 0.5em; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tdm-board :is(th, td):nth-child(-n+2) { text-align: left; }
+#tdm-board th { color: var(--soft); font-size: 0.85em; letter-spacing: 0.07em; text-transform: uppercase; }
+#tdm-board th:first-child { width: 35%; }
+#tdm-board th:nth-child(2), #tdm-board th:last-child { width: 19%; }
+#tdm-board td:nth-child(2), #tdm-board .you td:first-child { color: var(--squad); }
+#tdm-board .you { background: #e8f7ff12; }
+#tdm-board .you td:first-child { box-shadow: inset 3px 0 var(--squad); font-weight: 800; }
+
+@media (max-height: 600px), (max-width: 840px) {
+  #hud.online { --tdm-top: max(8px, var(--st)); }
+  #tdm-scores {
+    width: min(288px, 100%);
+    grid-template-columns: 1fr 50px 1fr;
+    height: 32px;
+    font-size: clamp(12px, 2.5vw, 15px);
+    clip-path: none;
+    overflow: hidden;
+    border-radius: 4px;
+  }
+  .tdm-team { gap: 4px; padding-inline: 5px; }
+  .tdm-you { font-size: 8px; padding: 2px 3px; }
+  .touch #tdm-scores, .touch #tdm-network { max-width: calc(100% - 128px); }
+  #tdm-network { font-size: 9px; padding: 3px 8px; }
+  #tdm-alerts span { margin-top: 5px; font-size: 15px; padding: 3px 8px; }
+  #tdm-board { padding: 7px 12px; width: min(90%, 600px); }
+  #tdm-title { font-size: clamp(18px, 5.7vh, 26px); }
+  #tdm-detail { font-size: 10px; }
+  #tdm-board table { font-size: clamp(11px, 3vh, 14px); }
+  #tdm-board :is(th, td) { padding: clamp(1px, 0.55vh, 3px) 0.4em; }
+  #hud.online:not(.tdm-results) #killfeed { display: grid; top: calc(var(--tdm-top) + 54px); right: max(var(--sr), var(--gutter)); }
+}
+
 .modal, .shop { padding: clamp(24px, 4vh, 50px); width: min(92%, 400px); text-shadow: none; }
 .modal h2 { margin: 12px 0 24px; }
 .modal .outline { margin-top: 10px; justify-content: center; }

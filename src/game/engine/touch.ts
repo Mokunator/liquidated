@@ -1,4 +1,5 @@
 import type { Input } from './input.ts';
+import { viewportSize } from './mobile.ts';
 
 const RADIUS = 36;
 const SPRINT = 0.82;
@@ -80,17 +81,18 @@ export class TouchControls {
       case 'slot-3': input.weaponSlot = 3; return;
     }
     if (button) return;
-    if (e.clientX < window.innerWidth * 0.45) {
+    const { x, y, w, h } = viewportSize();
+    if (e.clientX - x < w * 0.45) {
       if (this.move.id !== -1) return;
       this.move.start(e);
-      this.stick.style.left = `${e.clientX}px`;
-      this.stick.style.top = `${e.clientY}px`;
+      this.stick.style.left = `${e.clientX - x}px`;
+      this.stick.style.top = `${e.clientY - y}px`;
       this.knob.style.transform = 'translate(-50%, -50%)';
       this.stick.classList.add('show');
       this.rest.classList.add('hidden');
     } else if (this.look.id === -1) {
       // Upper field sweeps quickly; a low thumb gives a precision drag.
-      this.look.start(e, e.clientY < window.innerHeight * 0.52 ? 1.25 : 0.85);
+      this.look.start(e, e.clientY - y < h * 0.52 ? 1.25 : 0.85);
     }
   };
 

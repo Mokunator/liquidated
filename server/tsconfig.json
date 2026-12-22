@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/index.ts", "src/auth.ts", "src/db.ts", "../src/net/protocol.ts", "../src/game/types.ts"]
+  "include": ["src/**/*.ts", "../src/net/protocol.ts", "../src/net/binary.ts", "../src/game/types.ts"]
 }

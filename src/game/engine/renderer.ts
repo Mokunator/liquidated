@@ -10,10 +10,13 @@ import {
 } from '../entities/character.ts';
 import type { EnemyKind } from '../types.ts';
 import type { Cosmetics } from '../../net/protocol.ts';
-import type { Arena, ArenaId } from '../maps/map.ts';
-import { buildScenery, GROUND_DECAL_Y } from '../maps/scenery.ts';
+import type { ArenaId } from '../maps/map.ts';
+import { GROUND_DECAL_Y } from '../maps/materials.ts';
+import { batchCharacter } from './characterBatch.ts';
 import { applyViewportCss, isTouchDevice, mobilePixelRatio } from './mobile.ts';
 import { disposeTree } from './resources.ts';
+
+type Quality = 'low' | 'medium' | 'high';
 
 function groundDecalMaterial(color: number, opacity: number): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
@@ -34,16 +37,23 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   botRigs: CharacterRig[] = [];
   private signals: ThreatSignals[] = [];
-  botShadows: THREE.Mesh[] = [];
+  private botShadows?: THREE.InstancedMesh;
+  private readonly shadowMatrix = new THREE.Matrix4();
 
   playerShadow: THREE.Mesh;
   sun: THREE.DirectionalLight;
 
-  private readonly maps = new Map<ArenaId, THREE.Group>();
+  private map?: THREE.Group;
+  private readonly mobile = isTouchDevice();
+  private auto = true;
+  private slowFrames = 0;
+  private sampledFrames = 0;
+  private resolution = 1;
+  quality: Quality = 'medium';
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const touch = isTouchDevice();
+    const touch = this.mobile;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !touch,
@@ -77,8 +87,6 @@ export class Renderer {
     this.sun.position.set(1010, 1040, -610);
     this.sun.castShadow = true;
     this.sun.shadow.autoUpdate = false;
-    const shadowRes = touch ? 1024 : 2048;
-    this.sun.shadow.mapSize.set(shadowRes, shadowRes);
     this.sun.shadow.camera.near = 50;
     this.sun.shadow.camera.far = 3000;
     this.sun.shadow.camera.left = -960;
@@ -100,6 +108,41 @@ export class Renderer {
     this.playerShadow.renderOrder = 1;
     this.playerShadow.rotation.x = -Math.PI / 2;
     this.scene.add(this.playerShadow);
+    this.configure(localStorage.getItem('liquidated.quality') ?? 'auto');
+  }
+
+  configure(setting: string): void {
+    const caps = this.renderer.capabilities;
+    const weak = caps.maxTextureSize <= 8192 || navigator.hardwareConcurrency <= 4;
+    this.auto = setting !== 'low' && setting !== 'medium' && setting !== 'high';
+    const detected = weak ? 'low' : this.mobile || caps.maxTextures < 16 ? 'medium' : 'high';
+    this.applyQuality(this.auto ? detected : setting as Quality);
+  }
+
+  private applyQuality(tier: Quality): void {
+    this.quality = tier;
+    this.slowFrames = this.sampledFrames = 0;
+    this.resolution = tier === 'low' ? 0.76 : 1;
+    const shadow = this.sun.shadow;
+    this.renderer.shadowMap.enabled = this.sun.castShadow = tier !== 'low';
+    const size = tier === 'high' && !this.mobile ? 2048 : 1024;
+    if (shadow.mapSize.x !== size || tier === 'low') {
+      shadow.map?.dispose();
+      shadow.map = null;
+      shadow.mapSize.set(size, size);
+    }
+    shadow.needsUpdate = true;
+    this.resize();
+  }
+
+  /** Respond to sustained slow frames, not one GC, resize or tab switch.
+   * Do not bounce back up mid-match and start another shader compilation. */
+  measure(frameMs: number): void {
+    if (!this.auto || this.quality === 'low') return;
+    if (frameMs > 18.5 || this.renderer.info.render.calls >= (this.mobile ? 90 : 180)) this.slowFrames++;
+    if (++this.sampledFrames < 180) return;
+    if (this.slowFrames > 35) this.applyQuality(this.quality === 'high' ? 'medium' : 'low');
+    this.slowFrames = this.sampledFrames = 0;
   }
 
   syncPlayerShadow(x: number, y: number, z: number, visible: boolean): void {
@@ -107,19 +150,11 @@ export class Renderer {
     this.playerShadow.position.set(x, y + GROUND_DECAL_Y, z);
   }
 
-  buildMaps(arenas: Record<ArenaId, Arena>, selected: Arena): void {
-    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    for (const arena of Object.values(arenas)) {
-      const root = buildScenery(arena, anisotropy);
-      this.maps.set(arena.id, root);
-      this.scene.add(root);
-    }
-    this.selectMap(selected);
-  }
-
-  selectMap(arena: Arena): void {
-    for (const [id, root] of this.maps) root.visible = id === arena.id;
-    this.scene.fog = arena.id === 'mirage' ? new THREE.Fog(0xffe5cf, 770, 2900) : new THREE.Fog(0xc2d9f1, 580, 3080);
+  selectMap(id: ArenaId, root: THREE.Group): void {
+    if (this.map) disposeTree(this.map);
+    this.map = root;
+    this.scene.add(root);
+    this.scene.fog = id === 'mirage' ? new THREE.Fog(0xffe5cf, 770, 2900) : new THREE.Fog(0xc2d9f1, 580, 3080);
     this.sun.shadow.needsUpdate = true;
   }
 
@@ -138,7 +173,7 @@ export class Renderer {
     }
     // compile() alone leaves vertex uploads, first-use linking and the platform
     // draw pipeline until a material is actually drawn (including at first fire).
-    // Exercise hidden rigs, effects, both maps and every gun in the real display
+    // Exercise hidden rigs, effects, the selected arena and every gun in the real display
     // format, but rasterize only a few pixels before presenting the lobby.
     const hidden: THREE.Object3D[] = [], culled: THREE.Object3D[] = [];
     const viewport = gl.getViewport(new THREE.Vector4());
@@ -157,38 +192,41 @@ export class Renderer {
       for (const node of hidden) node.visible = false;
       for (const node of culled) node.frustumCulled = true;
       gl.setViewport(viewport);
-      // The warm-up drew both arenas. Bake only the selected arena's shadows.
+      // Re-bake the selected arena without the hidden warm-up meshes.
       this.sun.shadow.needsUpdate = true;
     }
     this.renderLobby(lobby, lobbyCamera);
   }
 
   spawnBots(bots: readonly Bot[]): void {
+    this.botShadows = new THREE.InstancedMesh(new THREE.CircleGeometry(16, 12).rotateX(-Math.PI / 2),
+      groundDecalMaterial(0x000000, 0.34), bots.length);
+    this.botShadows.count = 0;
+    this.botShadows.frustumCulled = false;
+    this.botShadows.renderOrder = 1;
+    this.botShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.botShadows);
     for (const bot of bots) {
       const rig = createCharacter(bot.id, bot.weapon, undefined, this.enemyLook(bot.kind), bot.kind);
+      batchCharacter(rig);
       rig.root.scale.setScalar(CHARACTER_WORLD_SCALE * bot.height / 72);
       rig.root.visible = false;
       this.signals.push(new ThreatSignals(this.scene, bot));
       this.scene.add(rig.root);
       this.botRigs.push(rig);
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(16, 12), groundDecalMaterial(0x000000, 0.34));
-      shadow.visible = false;
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.renderOrder = 1;
-      this.scene.add(shadow);
-      this.botShadows.push(shadow);
     }
   }
 
   syncBots(bots: readonly Bot[], alpha: number, dt: number, hideId = -1): void {
+    const shadows = this.botShadows;
+    if (!shadows) return;
+    shadows.count = 0;
     for (let i = 0; i < bots.length; i++) {
       const bot = bots[i]!;
       const rig = this.botRigs[i]!;
       const mesh = rig.root;
-      const shadow = this.botShadows[i]!;
       const dying = bot.active && !bot.alive && bot.deathTime < 1.4;
       mesh.visible = bot.active && (bot.alive || dying) && bot.id !== hideId;
-      shadow.visible = mesh.visible;
       if (!mesh.visible) {
         this.signals[i]!.update(bot, rig);
         continue;
@@ -220,10 +258,11 @@ export class Renderer {
         0,
         dying ? bot.deathTime : 0,
       );
-      shadow.position.set(x, y + GROUND_DECAL_Y, z);
+      shadows.setMatrixAt(shadows.count++, this.shadowMatrix.makeTranslation(x, y + GROUND_DECAL_Y, z));
       this.signals[i]!.update(bot, rig);
       this.updateHitFlash(rig, dt);
     }
+    if (shadows.count) shadows.instanceMatrix.needsUpdate = true;
   }
 
   private enemyLook(kind: EnemyKind): Cosmetics {
@@ -253,7 +292,7 @@ export class Renderer {
     const { w, h } = applyViewportCss();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(mobilePixelRatio());
+    this.renderer.setPixelRatio(mobilePixelRatio() * this.resolution);
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
@@ -274,9 +313,10 @@ export class Renderer {
     this.renderer.render(lobbyScene, lobbyCam);
   }
 
-  dispose(lobby: THREE.Scene, view: THREE.Scene): void {
-    disposeTree(this.scene, lobby, view);
-    this.maps.clear();
+  dispose(lobby: THREE.Scene, view?: THREE.Scene): void {
+    if (view) disposeTree(view);
+    disposeTree(this.scene, lobby);
+    this.map = undefined;
     this.renderer.dispose();
   }
 }
