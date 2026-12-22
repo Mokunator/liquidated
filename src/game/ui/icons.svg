@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="i-target" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.5"/>
+    <path d="M12 1v5m0 12v5M1 12h5m12 0h5"/>
+  </symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24">
+    <path d="M9.4 3.8 10 2h4l.7 2.1 2.8 1.7 2.2-.4 2 3.4-1.5 1.7v3l1.5 1.7-2 3.4-2.2-.4-2.8 1.7L14 22h-4l-.7-2.1-2.8-1.7-2.2.4-2-3.4 1.5-1.7v-3L2.3 8.8l2-3.4 2.2.4z"/>
+    <circle cx="12" cy="12" r="3.5"/>
+  </symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24">
+    <path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/>
+  </symbol>
+  <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24">
+    <path d="M6 3h12v5a6 7 0 0 1-12 0zm0 2H2v2q0 5 5.5 5.5M18 5h4v2q0 5-5.5 5.5M12 15v4m-5 2h10m-8-1 1-1h4l1 1"/>
+  </symbol>
+  <symbol id="i-agent" viewBox="0 0 24 24">
+    <path d="M3 15V8l3-5 6-2 6 2 3 5v7l-6 7H9zM3 9l9 2 9-2m-17 1 2 5 4-1 2-1 2 1 4 1 2-5M9 20l1-3h4l1 3"/>
+  </symbol>
+  <symbol id="i-gun" viewBox="0 0 24 24">
+    <path d="M2 9h5l1-2h8l1 2h5v3H7l-5 3zM9 12l-1 5h2l2-5m1 0 1 5 4-1-2-4M20 7v2M10 5h4"/>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M5 19 19 5H6m13 0v13"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="i-chevrons" viewBox="0 0 24 24"><path stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="square" d="m4 4 7 8-7 8M13 4l7 8-7 8"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3.5 8C7 5 21 5 22 11c1 6-13 8-19 3m0 4v-5l5-1M12 4v16"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="i-risk" viewBox="0 0 24 24"><path d="m2 17 7-7 5 5 8-10m-7 0h7v7"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17m8-14v17"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 9 3v7q-1 6-9 10-8-4-9-10V5Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4" stroke-linecap="square"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 4h3l3 12h11l3-9H6m4 13h.1m7.9 0h.1" stroke-width="2.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.6"/></symbol>
+  <symbol id="i-rank" viewBox="0 0 64 64">
+    <path d="m6 14 26-10 26 10-3 28-23 18L9 42z" fill="#201c1a" stroke="#937141" stroke-width="2"/>
+    <path d="m10 17 22-9 22 9-2 22-20 16-20-16z" fill="#3a3025" stroke="#f6cf80" stroke-width="1.5"/>
+    <path d="m13 25 19 11 19-11-1 8-18 11-18-11z" fill="#d39d54" stroke="none"/>
+    <path d="m16 36 16 10 16-10-16 15zM32 11l3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z" fill="#ffe0a1" stroke="none"/>
+  </symbol>
+</svg>

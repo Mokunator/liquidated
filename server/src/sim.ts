@@ -1,14 +1,14 @@
-import { Bot, type EnemyRef } from '../../src/game/bots.ts';
-import { makeRayHit, raycastWorld } from '../../src/game/collision.ts';
+import { Bot, type EnemyRef } from '../../src/game/entities/bots.ts';
+import { makeRayHit, raycastWorld } from '../../src/game/engine/collision.ts';
 import { LOBBY_COUNTDOWN, LOBBY_MIN_PLAYERS, STAND_EYE } from '../../src/game/constants.ts';
-import { killReward } from '../../src/game/economy.ts';
-import { makeActorHit, raycastActor } from '../../src/game/hitboxes.ts';
-import { inBuyZone, MatchClock, type RoundTally } from '../../src/game/match.ts';
-import { buildBrushes, buildWaypoints, teamSpawns } from '../../src/game/map.ts';
-import { lookDir, randSpread } from '../../src/game/math.ts';
-import { Player } from '../../src/game/player.ts';
+import { killReward } from '../../src/game/weapons/economy.ts';
+import { makeActorHit, raycastActor } from '../../src/game/entities/hitboxes.ts';
+import { inBuyZone, MatchClock, type RoundTally } from '../../src/game/engine/match.ts';
+import { buildBrushes, buildWaypoints, teamSpawns } from '../../src/game/maps/map.ts';
+import { lookDir, randSpread } from '../../src/game/engine/math.ts';
+import { Player } from '../../src/game/entities/player.ts';
 import type { TeamId, WeaponId } from '../../src/game/types.ts';
-import { hitMultiplier, weaponSpread, WEAPONS } from '../../src/game/weapons.ts';
+import { hitMultiplier, weaponSpread, WEAPONS } from '../../src/game/weapons/weapons.ts';
 import {
   type Cosmetics,
   type FighterSnap,

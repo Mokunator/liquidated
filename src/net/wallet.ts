@@ -104,8 +104,8 @@ export function clearStoredSession(): void {
   sessionStorage.removeItem('liquidated.guestToken');
 }
 
-export async function fetchSessionProfile(token: string): Promise<{ profile: unknown; wallet: string } | null> {
-  const res = await fetch(`${apiBase()}/profile?token=${encodeURIComponent(token)}`);
+export async function fetchSessionProfile(token: string, signal?: AbortSignal): Promise<{ profile: unknown; wallet: string } | null> {
+  const res = await fetch(`${apiBase()}/profile?token=${encodeURIComponent(token)}`, { signal });
   if (res.status === 401) return null;
   const data = (await res.json()) as { wallet?: string; profile?: { wallet?: string } | null };
   if (!res.ok) throw new Error('Could not restore session');

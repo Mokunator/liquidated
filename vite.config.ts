@@ -29,10 +29,20 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         play: resolve(import.meta.dirname, 'play.html'),
+      },
+      // Keep the stable engine downloads cacheable across game/UI releases.
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'three-core', test: /\/three\/build\/three\.core\.js$/ },
+            { name: 'three-webgl', test: /\/three\/build\/three\.module\.js$/ },
+          ],
+        },
       },
     },
   },

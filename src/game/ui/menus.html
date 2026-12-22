@@ -1,0 +1,194 @@
+<main id="landing" class="viewport">
+  <div class="entry">
+    <div class="kicker"><img alt="" src="/logo.png"> Wave survival FPS</div>
+    <h1>LIQUIDATED<span>.</span></h1>
+    <p>Take the high ground. Clear the wave.<br>Stay alive on borrowed health.</p>
+    <div id="land-auth" class="hidden">
+      <button class="cta" id="play-guest">Play as guest<svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <button class="outline" id="connect-wallet">Connect Phantom<svg class="icon"><use href="#i-up-right"/></svg></button>
+    </div>
+    <a class="cta hidden" id="land-play" href="/play">Play<svg class="icon"><use href="#i-chevrons"/></svg></a>
+    <p role="status" id="land-status">Connecting…</p>
+  </div>
+  <a class="social" href="https://x.com/liquidated_game" target="_blank" rel="noopener noreferrer" aria-label="LIQUIDATED on X">
+    <svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.98 6.82H1.66l7.73-8.84L1.25 2.25h6.83l4.7 6.22zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></svg>
+    @liquidated_game
+  </a>
+</main>
+
+<main id="menu" class="viewport" data-screen="play">
+  <header class="topbar">
+    <a href="/" class="wordmark" aria-label="LIQUIDATED home"><img alt="" src="/logo.png"/>Liquidated</a>
+    <nav class="tabs" aria-label="Game">
+      <button class="tab on" data-tab="play"><svg class="icon"><use href="#i-target"/></svg>Play</button>
+      <button class="tab" data-tab="armory"><svg class="icon"><use href="#i-gun"/></svg>Armory</button>
+      <button class="tab" data-tab="locker"><svg class="icon"><use href="#i-agent"/></svg>Locker</button>
+      <button class="tab" data-tab="leaderboard"><svg class="icon"><use href="#i-cup"/></svg>Leaderboard</button>
+    </nav>
+    <div class="utilities">
+      <button class="square" id="mute" aria-label="Mute audio" title="Mute audio"><svg class="icon"><use href="#i-speaker"/></svg></button>
+      <button class="square" data-tab="settings" aria-label="Settings" title="Settings"><svg class="icon"><use href="#i-gear"/></svg></button>
+      <button id="wallet-pill" class="identity hidden" data-tab="profile" aria-label="Agent profile">
+        <svg class="icon"><use href="#i-agent"/></svg>
+        <span><b id="wallet-pill-name"></b><small id="player-wallet"></small></span>
+      </button>
+    </div>
+  </header>
+  <section class="tab-panel" data-panel="play">
+    <div class="mission edge edge-left">
+      <div class="kicker"><i class="bars"></i>Solo survival</div>
+      <h2 class="hero">The Gauntlet</h2>
+      <p class="mission-copy">Survive endless waves. <strong>+20 HP</strong> per kill.</p>
+      <div class="map-card">
+        <div>
+          <span class="map-k"><svg class="icon"><use href="#i-map"/></svg> Arena</span>
+          <b id="arena-label">Mirage Exchange</b>
+        </div>
+        <svg class="icon down"><use href="#i-down"/></svg>
+        <select aria-label="Select arena" id="map-select">
+          <option value="mirage">Mirage Exchange</option>
+          <option value="apex">Apex Rooftop</option>
+        </select>
+      </div>
+      <label class="risk">
+        <svg class="icon"><use href="#i-risk"/></svg>
+        <span><b>10x Leverage</b><small>10× kill score · 50 max HP</small></span>
+        <input id="leverage" type="checkbox" role="switch">
+      </label>
+      <button id="deploy" class="cta" type="button" disabled>Deploy<svg class="icon"><use href="#i-chevrons"/></svg></button>
+    </div>
+    <aside class="intel edge edge-right">
+      <button class="glass summary" data-tab="profile" aria-label="View career">
+        <span class="card-top"><span>Agent rank</span><svg class="icon"><use href="#i-up-right"/></svg></span>
+        <span class="rank-line"><svg class="rank"><use href="#i-rank"/></svg><span><small id="rank-level"></small><b id="rank-name"></b></span></span>
+        <span class="xp-label" id="xp-label"></span>
+        <span class="progress-track"><i id="xp-bar"></i></span>
+        <span class="summary-stats">
+          <span><b id="stat-liq">0</b> Kills</span>
+          <span><b id="stat-kd">0.00</b> K/D</span>
+          <span><b id="stat-hs">0%</b> Headshots</span>
+        </span>
+      </button>
+      <button class="glass podium" data-tab="leaderboard" aria-label="View global leaderboard">
+        <span class="card-top"><span><svg class="icon"><use href="#i-cup"/></svg>Top liquidators</span><svg class="icon"><use href="#i-up-right"/></svg></span>
+        <span id="podium-list" class="board"></span>
+      </button>
+    </aside>
+  </section>
+
+  <section class="tab-panel hidden" data-panel="locker">
+    <div class="drawer glass edge edge-left">
+      <div class="kicker"><i class="bars"></i> Agent customization</div>
+      <h2>Locker</h2>
+      <div id="lobby-style" class="styles"></div>
+      <div id="locker-status" class="note" role="status">Changes save automatically.</div>
+      <button data-tab="play" class="outline">Back to play <svg class="icon"><use href="#i-arrow"/></svg></button>
+    </div>
+  </section>
+  <section class="tab-panel hidden" data-panel="armory">
+    <div class="armory-list edge edge-left">
+      <h2>Armory</h2>
+      <div id="catalog" aria-label="Inspect a weapon"></div>
+    </div>
+    <div class="glass specification edge edge-right">
+      <div class="kicker" id="gun-class"></div>
+      <h2 id="gun-title"></h2>
+      <div id="gun-data"></div>
+      <div id="stat-bars"></div>
+      <button id="showcase" class="outline">Show on agent</button>
+      <div class="note" id="gun-note">Buy weapons with in-match cash.</div>
+    </div>
+  </section>
+  <section class="tab-panel hidden" data-panel="leaderboard">
+    <div id="leaderboard" class="glass drawer edge edge-right wide">
+      <div class="kicker"><svg class="icon"><use href="#i-cup"/></svg>Global · Top 10</div>
+      <h2>Phantom Liquidators</h2>
+      <div class="board-key"><span>Rank &nbsp; / &nbsp; Callsign</span><span>Best score</span></div>
+      <div id="leaderboard-list" class="board"></div>
+      <div class="note" role="status" id="board-status"></div>
+      <button data-tab="play" class="outline">Back to play <svg class="icon"><use href="#i-arrow"/></svg></button>
+    </div>
+  </section>
+  <section class="tab-panel hidden" data-panel="profile">
+    <div class="glass drawer edge edge-left">
+      <div class="kicker"><i class="bars"></i>Career</div>
+      <h2 id="player-callsign"></h2>
+      <div class="rank-line"><svg class="rank"><use href="#i-rank"/></svg><div><small id="profile-level"></small><b id="profile-rank"></b></div></div>
+      <div class="profile-grid">
+        <div>Kills<b id="profile-kills"></b></div><div>Deaths<b id="profile-deaths"></b></div>
+        <div>Career K/D<b id="profile-kd"></b></div><div>Headshots<b id="profile-hs"></b></div>
+        <div>Runs<b id="profile-runs"></b></div><div>Best score<b id="profile-best"></b></div>
+      </div>
+      <button data-tab="locker" class="outline">Customize agent <svg class="icon"><use href="#i-agent"/></svg></button>
+      <button id="switch-login" class="text-link">Switch sign-in</button>
+    </div>
+  </section>
+  <section class="tab-panel hidden" data-panel="settings">
+    <div class="glass drawer edge edge-left">
+      <div class="kicker"><i class="bars"></i> Preferences</div>
+      <h2>Settings</h2>
+      <label class="setting desktop-only">Mouse sensitivity <output id="sens-val"></output>
+        <input id="sens" type="range" min="0.2" max="4" step="0.05" value="1.15"></label>
+      <label class="setting touch-only">Look sensitivity <output id="look-sens-val"></output>
+        <input id="look-sens" type="range" min="0.25" max="1.5" step="0.05" value="0.55"></label>
+      <label class="setting">Master volume <output id="vol-val"></output>
+        <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+      <label class="setting">Field of view <output id="fov-val"></output>
+        <input id="fov" type="range" min="80" max="110" step="1" value="90"></label>
+      <label class="setting touch-only">Auto-fire<input id="autofire" type="checkbox" role="switch"></label>
+      <label class="setting touch-only">Aim assist<input id="aim-assist" type="checkbox" role="switch"></label>
+      <dl class="keymap desktop-only">
+        <dt>Move / walk</dt><dd>WASD / Shift</dd>
+        <dt>Jump / crouch</dt><dd>Space / Ctrl</dd>
+        <dt>Fire / aim</dt><dd>LMB / RMB</dd>
+        <dt>Reload / cycle</dt><dd>R / Q</dd>
+        <dt>Primary / sidearm / blade</dt><dd>1 / 2 / 3</dd>
+        <dt>Quick buy</dt><dd>B, then 1–9</dd>
+        <dt>Scoreboard / pause</dt><dd>Tab / Esc</dd>
+      </dl>
+      <button data-tab="play" class="outline">Back to play <svg class="icon"><use href="#i-arrow"/></svg></button>
+    </div>
+  </section>
+  <div class="rotate-hint"><svg class="icon"><use href="#i-rotate"/></svg> Drag to rotate</div>
+  <div role="status" class="note hidden" id="status-live-text"></div>
+
+  <section id="creator" class="hidden">
+    <form id="creator-form" class="glass drawer edge edge-right wide">
+      <div class="kicker"><i class="bars"></i>First deployment</div>
+      <h2>Create your agent</h2>
+      <label class="choice-label" for="creator-callsign">Callsign</label>
+      <input id="creator-callsign" type="text" maxlength="16" minlength="3" pattern="[a-zA-Z0-9]{3,16}" placeholder="Your callsign" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <div id="creator-callsign-status" class="note" role="status">3–16 letters or numbers</div>
+      <div id="creator-style" class="styles"></div>
+      <button id="creator-save" class="cta" disabled>Enter lobby <svg class="icon"><use href="#i-chevrons"/></svg></button>
+    </form>
+  </section>
+</main>
+
+<template id="style-choices">
+  <div class="choice-label">Visor color <span data-current-visor></span></div>
+  <div class="choices swatches">
+    <button type="button" data-visor="emerald" aria-label="Emerald" title="Emerald" style="--sw:#00e676"></button>
+    <button type="button" data-visor="cyan" aria-label="Cyan" title="Cyan" style="--sw:#5ad0ff"></button>
+    <button type="button" data-visor="gold" aria-label="Gold" title="Gold" style="--sw:#e0b15a"></button>
+    <button type="button" data-visor="crimson" aria-label="Crimson" title="Crimson" style="--sw:#ff3b4a"></button>
+    <button type="button" data-visor="violet" aria-label="Violet" title="Violet" style="--sw:#b388ff"></button>
+  </div>
+  <div class="choice-label">Armor finish</div>
+  <div class="choices finishes">
+    <button type="button" data-armor="obsidian" style="--sw:#252f3c">Obsidian</button>
+    <button type="button" data-armor="carbon" style="--sw:#62686d">Carbon</button>
+    <button type="button" data-armor="desert" style="--sw:#cdae78">Desert</button>
+    <button type="button" data-armor="arctic" style="--sw:#dae5ef">Arctic</button>
+  </div>
+  <div class="choice-label">Headgear</div>
+  <div class="choices">
+    <button type="button" data-headgear="helmet">Helmet</button>
+    <button type="button" data-headgear="hood">Hood</button>
+    <button type="button" data-headgear="cyber">Cyber</button>
+  </div>
+</template>
+<div id="rotate-prompt" class="overlay hidden">
+  <h2>Rotate to landscape</h2><p>Turn your phone sideways to play.</p>
+  <button id="rotate-cancel" class="outline">Exit to lobby</button>
+</div>

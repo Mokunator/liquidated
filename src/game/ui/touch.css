@@ -1,0 +1,116 @@
+#touch {
+  --hit: clamp(42px, 11.8vh, 62px);
+  --fire: calc(var(--hit) * 1.46);
+  --floor: max(var(--sb), 10px);
+  --edge: max(var(--sr), 2.5vw);
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-touch-callout: none;
+}
+#stick, #stick-rest {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 94px;
+  height: 94px;
+  border: 2px solid #f1f8ffaa;
+  border-radius: 50%;
+  background: #08162555;
+  box-shadow: inset 0 0 10px #0915254a;
+}
+#stick-rest { left: max(13vw, calc(var(--sl) + 66px)); top: 67%; opacity: 0.7; }
+#stick:not(.show) { display: none; }
+#stick.sprint { border-color: var(--mint); }
+#stick i, #stick-rest i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: #f1f6ff99;
+}
+#touch button, #pause-btn {
+  display: grid;
+  place-items: center;
+  width: var(--hit);
+  height: var(--hit);
+  border: 1px solid #fff8;
+  border-radius: 50%;
+  background: #08132185;
+  box-shadow: 0 1px 4px #0a0f1a33;
+  touch-action: none;
+  padding: 0;
+}
+#touch button { position: absolute; }
+#touch button.on, #touch button:active { border-color: var(--mint); background: #093b2fbf; color: var(--pale); }
+#touch button svg { width: 53%; height: 53%; }
+#touch-actions button svg { fill: currentColor; }
+#touch #btn-fire, #touch #btn-fire-left { width: var(--fire); height: var(--fire); border: 2px solid white; }
+#btn-fire-left { left: max(4vw, var(--sl)); top: 24%; }
+#btn-fire { right: var(--edge); bottom: calc(var(--floor) + 2 * var(--hit)); }
+#btn-jump { right: calc(var(--edge) + var(--hit) * 0.1); bottom: calc(var(--floor) + 3.74 * var(--hit)); }
+#btn-ads { right: calc(var(--edge) + var(--hit) * 1.93); bottom: calc(var(--floor) + 2.9 * var(--hit)); }
+#btn-crouch { right: calc(var(--edge) + var(--hit) * 1.93); bottom: calc(var(--floor) + 1.43 * var(--hit)); }
+#btn-reload { right: calc(var(--edge) + var(--hit) * 3.36); bottom: calc(var(--floor) + 1.43 * var(--hit)); }
+#weapon-slots { position: absolute; left: 50%; transform: translateX(-50%); bottom: var(--floor); display: flex; gap: 5px; }
+#weapon-slots button[data-slot] {
+  position: static;
+  width: var(--hit);
+  height: max(34px, var(--hit) * 0.8);
+  border-radius: 5px;
+  background-color: #0a111cc7;
+  border-color: #d9e8fe66;
+  font: 700 18px var(--display);
+}
+#weapon-slots button[data-slot].on { color: var(--mint); border-color: currentColor; }
+
+.touch #hud { --gutter: 14px; --floor: max(var(--sb), 10px); }
+.touch #top-center { top: max(8px, var(--st)); }
+.touch #scoreline { grid-template-columns: 1fr 44px 1fr; font-size: 15px; padding: 0 6px; clip-path: none; border: 0; border-radius: 4px; }
+.touch #round-timer { padding: 7px 0; font-size: 1em; }
+.touch .hostiles { padding: 0 6px; gap: 4px; }
+.touch .hostile-label, .touch #hud kbd { display: none; }
+.touch #hud .match-points { padding: 4px 8px; font-size: 8px; gap: 6px; letter-spacing: 0.05em; }
+.touch #level-hud { padding-left: 6px; }
+.touch #round-banner { margin-top: 5px; font-size: 18px; }
+.touch .callout-sub { font-size: 10px; }
+.touch #countdown { font-size: max(36px, 9vh); }
+.touch #kill-banner { bottom: max(17%, calc(var(--sb) + 48px)); }
+.touch #kill-name { font-size: clamp(16px, 4.5vh, 26px); }
+.touch .kill-info { font-size: 10px; gap: 7px; margin-top: 2px; }
+.touch #killfeed { top: max(10px, var(--st)); right: max(calc(var(--sr) + 52px), 70px); gap: 3px; }
+.touch .feed-item { font-size: 9px; padding: 4px 6px; }
+.touch .feed-item:nth-child(n+3) { display: none; }
+.touch #bottom-left, .touch #bottom-right { gap: 4px 10px; padding: 7px 10px; }
+.touch #bottom-left { grid-template-columns: 59px 49px; }
+.touch .vital { gap: 5px; }
+.touch .vital .icon { width: 15px; height: 15px; }
+.touch .vital b, .touch #ammo b { font-size: 22px; }
+.touch #ammo { font-size: 14px; }
+.touch #weapon-name { font-size: 13px; }
+.touch #firemode { font-size: 8px; }
+.touch #pause-btn, .touch #buy-btn {
+  z-index: 4;
+  position: absolute;
+  top: max(8px, var(--st));
+  bottom: auto;
+  height: 39px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: #081220bf;
+  border: 1px solid #e1ecff45;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.touch #buy-btn b { font-size: 17px; }
+.touch #pause-btn { right: max(var(--sr), var(--gutter)); width: 39px; }
+.touch #pause-btn .icon { width: 16px; }
+@media (max-width: 700px) {
+  .touch #killfeed { display: none; }
+  .touch #kill-name { font-size: 15px; }
+  #btn-reload { right: calc(var(--edge) + var(--hit) * 3.14); }
+}

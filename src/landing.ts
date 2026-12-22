@@ -1,4 +1,3 @@
-import './landing.css';
 import {
   connectPhantom,
   fetchSessionProfile,
@@ -9,83 +8,65 @@ import {
   clearStoredSession,
 } from './net/wallet.ts';
 
-const authBox = document.getElementById('land-auth');
-const playLink = document.getElementById('land-play');
-const statusEl = document.getElementById('land-status');
-const connectBtn = document.getElementById('connect-wallet') as HTMLButtonElement | null;
-const guestBtn = document.getElementById('play-guest') as HTMLButtonElement | null;
+export function bindLanding(enter: () => void, signal: AbortSignal): void {
+  const authBox = document.getElementById('land-auth')!;
+  const playLink = document.getElementById('land-play')!;
+  const status = document.getElementById('land-status')!;
+  const connect = document.querySelector<HTMLButtonElement>('#connect-wallet')!;
+  const guest = document.querySelector<HTMLButtonElement>('#play-guest')!;
 
-function setStatus(message: string): void {
-  if (!statusEl) return;
-  statusEl.textContent = message;
-  statusEl.classList.toggle('hidden', !message);
-}
-
-function showPlay(): void {
-  authBox?.classList.add('hidden');
-  playLink?.classList.remove('hidden');
-}
-
-function showAuth(): void {
-  playLink?.classList.add('hidden');
-  authBox?.classList.remove('hidden');
-}
-
-function setBusy(busy: boolean): void {
-  if (connectBtn) connectBtn.disabled = busy;
-  if (guestBtn) guestBtn.disabled = busy;
-}
-
-async function restoreLanding(): Promise<void> {
-  const session = readStoredSession();
-  if (!session) {
-    showAuth();
-    return;
+  function play(replace = false): void {
+    if (signal.aborted) return;
+    if (replace) history.replaceState(null, '', '/play');
+    else history.pushState(null, '', '/play');
+    document.title = 'LIQUIDATED · The Gauntlet';
+    document.body.classList.remove('landing');
+    enter();
   }
-  try {
-    const restored = await fetchSessionProfile(session.token);
-    if (!restored) {
-      clearStoredSession();
-      showAuth();
-      return;
+
+  async function login(wallet: boolean): Promise<void> {
+    connect.disabled = guest.disabled = true;
+    status.textContent = wallet ? 'Confirm in Phantom…' : 'Connecting…';
+    try {
+      if (wallet) {
+        const signed = await connectPhantom();
+        const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
+        writeStoredSession(auth.token, signed.wallet);
+      } else await loginGuestSession();
+      play();
+    } catch (err) {
+      status.textContent = err instanceof Error && !(err instanceof TypeError)
+        ? err.message : 'Could not reach the game server. Try again.';
+      connect.disabled = guest.disabled = false;
     }
-    if (restored.wallet) writeStoredSession(session.token, restored.wallet);
-    if (restored.profile) showPlay();
-    else location.replace('/play');
-  } catch {
-    showAuth();
-    setStatus('Could not reach the server');
   }
+
+  async function restore(): Promise<void> {
+    status.textContent = '';
+    const session = readStoredSession();
+    if (session) {
+      status.textContent = 'Restoring session…';
+      try {
+        const data = await fetchSessionProfile(session.token, signal);
+        if (signal.aborted) return;
+        status.textContent = '';
+        if (data) {
+          if (data.wallet) writeStoredSession(session.token, data.wallet);
+          if (!data.profile) play(true);
+          else playLink.classList.remove('hidden');
+          return;
+        }
+        clearStoredSession();
+      } catch {
+        status.textContent = 'Could not reach the game server.';
+      }
+    }
+    authBox.classList.remove('hidden');
+  }
+
+  window.addEventListener('popstate', () => location.reload(), { signal });
+  playLink.addEventListener('click', e => { e.preventDefault(); play(); }, { signal });
+  connect.addEventListener('click', () => void login(true), { signal });
+  guest.addEventListener('click', () => void login(false), { signal });
+  void restore();
 }
-
-connectBtn?.addEventListener('click', () => {
-  void (async () => {
-    setBusy(true);
-    setStatus('');
-    try {
-      const signed = await connectPhantom();
-      const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
-      writeStoredSession(auth.token, signed.wallet);
-      location.href = '/play';
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Login failed');
-      setBusy(false);
-    }
-  })();
-});
-
-guestBtn?.addEventListener('click', () => {
-  void (async () => {
-    setBusy(true);
-    setStatus('');
-    try {
-      await loginGuestSession();
-      location.href = '/play';
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Could not start a guest session');
-      setBusy(false);
-    }
-  })();
-});
-
-void restoreLanding();

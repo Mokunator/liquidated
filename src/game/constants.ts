@@ -37,14 +37,13 @@ export const LIMB_MULT = 0.75;
 
 export const MAP_HALF = 640;
 export const MAP_WALL = 24;
-export const BOT_COUNT = 12;
 export const MAX_ACTIVE_HOSTILES = 10;
 export const RESPAWN_TIME = 2.5;
 export const BOT_RESPAWN_TIME = 2.5;
 export const MATCH_TIME = 90;
 export const SCORE_TO_WIN = 5;
 export const BUY_TIME = 6;
-export const COUNTDOWN_TIME = 3.2;
+export const COUNTDOWN_TIME = 3;
 export const ARMORY_WINDOW = 8;
 export const ROUND_TIME = 90;
 export const ROUND_END_TIME = 4;

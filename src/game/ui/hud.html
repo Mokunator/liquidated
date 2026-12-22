@@ -1,0 +1,85 @@
+<div id="hud" class="viewport">
+  <div id="combat-hud">
+    <div id="countdown" class="hidden" aria-live="polite"></div>
+    <div id="debug"></div>
+    <div id="killfeed"></div>
+    <div id="chevron-layer"></div>
+    <div id="crosshair">
+      <span class="ch ch-t"></span><span class="ch ch-b"></span>
+      <span class="ch ch-l"></span><span class="ch ch-r"></span>
+    </div>
+    <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
+    <div id="damage-layer"></div>
+    <div id="hurt"></div>
+    <div id="hit-dir"><i></i></div>
+    <div id="reload-hint" class="hidden"><i id="reload-bar"></i></div>
+    <div id="kill-banner" class="hidden">
+      <div id="kill-name"></div>
+      <div class="kill-info"><span id="kill-head">Headshot</span><span id="kill-stack"></span><span id="kill-tag"></span></div>
+    </div>
+    <div id="hp-layer"></div>
+    <div id="bottom-left" class="readout">
+      <span class="vital hp"><svg class="icon"><use href="#i-plus"/></svg><b id="hp-val">100</b></span>
+      <span class="vital ap"><svg class="icon"><use href="#i-shield"/></svg><b id="ap-val">0</b></span>
+      <span class="bar"><i id="hp-bar"></i></span>
+      <span class="bar armor"><i id="ap-bar"></i></span>
+    </div>
+    <div id="bottom-right" class="readout">
+      <span id="weapon-name"></span><span id="firemode"></span>
+      <div id="ammo"><b id="ammo-mag">12</b><span>/ <span id="ammo-res">24</span></span></div>
+    </div>
+    <div id="top-center">
+      <div id="scoreline">
+        <span id="alive-line">Wave 1</span>
+        <span id="round-timer">0:00</span>
+        <span class="hostiles"><svg class="icon"><use href="#i-target"/></svg><span id="score-bot"></span><span class="hostile-label">Hostiles</span></span>
+      </div>
+      <div class="match-points">Score <b id="score-you">0</b><span id="level-hud"></span><span id="risk-hud" class="hidden">10×</span></div>
+      <div id="round-banner" class="hidden">
+        <span id="wave-earned"></span>
+        <div class="callout-sub" id="wave-reward"></div>
+      </div>
+    </div>
+    <button id="buy-btn" aria-label="Quick-buy armory">
+      <kbd>B</kbd><svg class="icon"><use href="#i-cart"/></svg><span class="desktop-only">Armory</span><b id="cash-val">$600</b>
+    </button>
+    <button id="pause-btn" class="hidden" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
+    <div id="scope" class="hidden"></div>
+    <div id="scoreboard" class="glass hidden">
+      <h2>Run stats</h2>
+      <table>
+        <thead><tr><th>Agent</th><th>K</th><th>D</th><th>HS</th><th>Cash</th><th>Status</th></tr></thead>
+        <tbody id="sb-body"></tbody>
+      </table>
+    </div>
+  </div>
+  <div id="pause-menu" class="overlay hidden">
+    <div class="glass modal">
+      <div class="kicker"><i class="bars"></i> The Gauntlet</div>
+      <h2>Paused</h2>
+      <button id="pause-resume" class="cta">Resume <svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <button id="pause-exit" class="outline">Exit to lobby</button>
+    </div>
+  </div>
+  <div id="match-end" class="overlay hidden">
+    <div class="glass modal">
+      <div class="kicker"><i class="bars"></i>Run complete</div>
+      <h2 id="match-title"></h2>
+      <p id="match-score"></p>
+      <div id="match-stats"></div>
+      <button id="play-again" class="cta">Play again<svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <button id="return-lobby" class="outline">Return to lobby</button>
+    </div>
+  </div>
+  <div id="buy-menu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Quick-buy armory">
+    <div class="glass shop">
+      <header>
+        <h2>Armory</h2>
+        <span id="bankroll"></span>
+        <button class="square" aria-label="Close armory" id="shop-close"><svg class="icon"><use href="#i-x"/></svg></button>
+      </header>
+      <div id="shop-grid"></div>
+      <div class="shop-note"><span id="shop-status" role="status"></span><span class="desktop-only"><kbd>1–9</kbd> Buy / equip &nbsp; <kbd>B</kbd> Close</span></div>
+    </div>
+  </div>
+</div>

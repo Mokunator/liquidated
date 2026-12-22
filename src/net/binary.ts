@@ -8,7 +8,8 @@ export const BIN_PING = 3;
 export const BIN_PONG = 4;
 
 const PHASES: RoundPhase[] = ['lobby', 'countdown', 'buy', 'live', 'round_end', 'match', 'extract', 'liquidated', 'banked'];
-const WEAPONS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'rail', 'g18', 'mpx', 'vulcan', 'knife', 'needle', 'scatter', 'burst', 'arc', 'swan'];
+// Keep existing wire indices; the buy-menu order is deliberately different.
+const WEAPONS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'rail', 'g18', 'mpx', 'vulcan', 'knife'];
 const TEAMS: TeamId[] = ['emerald', 'crimson'];
 const VISORS: Cosmetics['visor'][] = ['emerald', 'cyan', 'gold', 'crimson', 'violet'];
 const ARMORS: Cosmetics['armor'][] = ['obsidian', 'carbon', 'desert', 'arctic'];

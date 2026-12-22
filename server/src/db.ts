@@ -4,7 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { emptyStats, type PlayerProfile } from '../../src/net/protocol.ts';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+// An isolated data directory lets a local gameplay test use the real ledger
+// without writing synthetic careers to the developer's database.
+const root = process.env.LIQUIDATED_DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const dbFile = join(root, 'liquidated.db');
 const legacyFile = join(root, 'profiles.json');
 
@@ -188,20 +190,25 @@ export function ensureProfile(wallet: string, callsign: string, cosmetics: Pick<
   });
 }
 
+// One personal best per callsign, including ledgers with repeated legacy runs.
+const topTen = `
+  SELECT id, callsign, score FROM (
+    SELECT id, callsign, score,
+      ROW_NUMBER() OVER (PARTITION BY callsign COLLATE NOCASE ORDER BY score DESC, id ASC) as place
+    FROM leaderboard
+  ) WHERE place = 1 ORDER BY score DESC, id ASC LIMIT 10`;
+
 export function listLeaderboard(): Array<{ callsign: string; score: number }> {
-  return db.prepare('SELECT callsign, score FROM leaderboard ORDER BY score DESC, id ASC LIMIT 10').all() as Array<{
+  return db.prepare(`SELECT callsign, score FROM (${topTen})`).all() as Array<{
     callsign: string;
     score: number;
   }>;
 }
 
 export function saveLeaderboard(callsign: string, score: number): void {
+  if (score === 0) return;
   db.prepare('INSERT INTO leaderboard (callsign, score, created_at) VALUES (?, ?, ?)').run(callsign, score, Date.now());
-  db.exec(`
-    DELETE FROM leaderboard WHERE id NOT IN (
-      SELECT id FROM leaderboard ORDER BY score DESC, id ASC LIMIT 10
-    )
-  `);
+  db.exec(`DELETE FROM leaderboard WHERE id NOT IN (SELECT id FROM (${topTen}))`);
 }
 
 export function addStats(wallet: string, delta: Partial<PlayerProfile['stats']>): void {

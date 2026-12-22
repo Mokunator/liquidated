@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ArmorId, Cosmetics, HeadgearId, VisorId } from '../../src/net/protocol.ts';
+import { mergeProgress } from '../../src/game/persistence/progression.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
 import { addStats, callsignTaken, createGuestWallet, getProfile, isGuestWallet, listLeaderboard, saveLeaderboard, saveProfile } from './db.ts';
 
@@ -158,21 +159,25 @@ const server = createServer(async (req, res) => {
         json(res, 200, { rows: listLeaderboard() });
         return;
       }
-      const score = Math.max(0, Math.floor(Number(body.score ?? 0)));
+      const score = Math.floor(Number(body.score ?? 0));
+      const liquidations = Number(body.liquidations ?? 0);
+      const headshots = Number(body.headshots ?? 0);
+      if (![score, liquidations, headshots].every(n => Number.isSafeInteger(n) && n >= 0) || headshots > liquidations) {
+        json(res, 400, { error: 'Invalid run totals' });
+        return;
+      }
       saveLeaderboard(profile.callsign, score);
-      if (body.final) {
+      if (body.final || body.retired) {
         addStats(wallet, {
-          liquidations: Number(body.liquidations ?? 0),
-          headshots: Number(body.headshots ?? 0),
+          liquidations, headshots,
           wins: body.win ? 1 : 0,
           matches: 1,
-          deaths: body.win ? 0 : 1,
+          deaths: body.win || !body.final ? 0 : 1,
         });
       }
       const live = getProfile(wallet);
       if (live) {
-        live.stats.xp = Math.max(live.stats.xp ?? 0, Number(body.xp ?? 0));
-        live.stats.level = Math.max(live.stats.level ?? 1, Number(body.level ?? 1));
+        mergeProgress(live.stats, Number(body.level ?? 1), Number(body.xp ?? 0));
         saveProfile(live);
       }
       json(res, 200, { rows: listLeaderboard() });
