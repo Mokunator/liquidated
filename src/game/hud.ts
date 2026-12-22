@@ -1,0 +1,421 @@
+import type { Bot } from './bots.ts';
+import type { Player } from './player.ts';
+import type { DamagePopup, KillEvent } from './types.ts';
+import * as THREE from 'three';
+
+function el<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing #${id}`);
+  return node as T;
+}
+
+export interface ScoreRow {
+  name: string;
+  team: string;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  you?: boolean;
+}
+
+export class Hud {
+  private debugEl = el<HTMLDivElement>('debug');
+  private killfeed = el<HTMLDivElement>('killfeed');
+  private hpVal = el<HTMLSpanElement>('hp-val');
+  private apVal = el<HTMLSpanElement>('ap-val');
+  private hpBar = el<HTMLElement>('hp-bar');
+  private apBar = el<HTMLElement>('ap-bar');
+  private ammoMag = el<HTMLSpanElement>('ammo-mag');
+  private ammoRes = el<HTMLSpanElement>('ammo-res');
+  private cashVal = el<HTMLSpanElement>('cash-val');
+  private hpLayer = el<HTMLDivElement>('hp-layer');
+  private weaponName = el<HTMLDivElement>('weapon-name');
+  private firemode = el<HTMLDivElement>('firemode');
+  private scoreYou = el<HTMLSpanElement>('score-you');
+  private scoreBot = el<HTMLSpanElement>('score-bot');
+  private respawn = el<HTMLDivElement>('respawn');
+  private scoreboard = el<HTMLDivElement>('scoreboard');
+  private sbBody = el<HTMLTableSectionElement>('sb-body');
+  private hitmarker = el<HTMLDivElement>('hitmarker');
+  private hurt = el<HTMLDivElement>('hurt');
+  private hitDir = el<HTMLDivElement>('hit-dir');
+  private reloadHint = el<HTMLDivElement>('reload-hint');
+  private reloadBar = el<HTMLElement>('reload-bar');
+  private killBanner = el<HTMLDivElement>('kill-banner');
+  private killStack = el<HTMLDivElement>('kill-stack');
+  private killName = el<HTMLDivElement>('kill-name');
+  private killHead = el<HTMLDivElement>('kill-head');
+  private crosshair = el<HTMLDivElement>('crosshair');
+  private damageLayer = el<HTMLDivElement>('damage-layer');
+  private menu = el<HTMLDivElement>('menu');
+  private roundTimer = el<HTMLSpanElement>('round-timer');
+  private buyMenu = el<HTMLDivElement>('buy-menu');
+  private shopList = el<HTMLDivElement>('shop-list');
+  private shopCash = el<HTMLDivElement>('shop-cash');
+  private matchEnd = el<HTMLDivElement>('match-end');
+  private matchTitle = el<HTMLDivElement>('match-title');
+  private matchScore = el<HTMLParagraphElement>('match-score');
+  private matchStats = el<HTMLDivElement>('match-stats');
+  private scope = el<HTMLDivElement>('scope');
+  private extractHint = el<HTMLDivElement>('extract-hint');
+  private buyBtn = el<HTMLButtonElement>('buy-btn');
+  private specHud = el<HTMLDivElement>('spec-hud');
+  private specName = el<HTMLDivElement>('spec-name');
+  private specCam = el<HTMLButtonElement>('spec-cam');
+  private chevronLayer = el<HTMLDivElement>('chevron-layer');
+  private slot1 = document.getElementById('slot-1') as HTMLButtonElement | null;
+  private slot2 = document.getElementById('slot-2') as HTMLButtonElement | null;
+  private slot3 = document.getElementById('slot-3') as HTMLButtonElement | null;
+  private popupNodes: HTMLDivElement[] = [];
+  private feedNodes: HTMLDivElement[] = [];
+  private hpNodes: HTMLDivElement[] = [];
+  private hpFills: HTMLElement[] = [];
+  private chevrons: HTMLDivElement[] = [];
+  showDebug = true;
+  hitT = 0;
+  hitKill = false;
+  hitHead = false;
+  private killBannerT = 0;
+  private killStreak = 0;
+  private killStreakT = 0;
+
+  private lastHp = -1;
+  private lastAp = -1;
+  private lastMag = -1;
+  private lastRes = -1;
+  private lastWeapon = '';
+  private lastGap = -1;
+  private shownGap = 5;
+  private proj = new THREE.Vector3();
+
+  constructor() {
+    for (let i = 0; i < 16; i++) {
+      const n = document.createElement('div');
+      n.className = 'dmg hidden';
+      this.damageLayer.appendChild(n);
+      this.popupNodes.push(n);
+    }
+    for (let i = 0; i < 6; i++) {
+      const n = document.createElement('div');
+      n.className = 'feed-item hidden';
+      this.killfeed.appendChild(n);
+      this.feedNodes.push(n);
+    }
+    for (let i = 0; i < 6; i++) {
+      const n = document.createElement('div');
+      n.className = 'ehp hidden';
+      const fill = document.createElement('i');
+      n.appendChild(fill);
+      this.hpLayer.appendChild(n);
+      this.hpNodes.push(n);
+      this.hpFills.push(fill);
+      const chev = document.createElement('div');
+      chev.className = 'chevron hidden';
+      this.chevronLayer.appendChild(chev);
+      this.chevrons.push(chev);
+    }
+  }
+
+  setMenuVisible(v: boolean): void {
+    this.menu.classList.toggle('hidden', !v);
+  }
+
+  setBuyVisible(v: boolean): void {
+    this.buyMenu.classList.toggle('hidden', !v);
+  }
+
+  setMatchEnd(visible: boolean, title: string, score: string, stats = ''): void {
+    this.matchEnd.classList.toggle('hidden', !visible);
+    this.matchTitle.textContent = title;
+    this.matchScore.textContent = score;
+    this.matchStats.innerHTML = stats;
+  }
+
+  setScope(v: boolean): void {
+    this.scope.classList.toggle('hidden', !v);
+  }
+
+  setExtractHint(v: boolean): void {
+    this.extractHint.classList.toggle('hidden', !v);
+  }
+
+  setSpectator(visible: boolean, name: string, cam: string, canJoin: boolean): void {
+    this.specHud.classList.toggle('hidden', !visible);
+    this.specName.textContent = name;
+    this.specCam.textContent = cam;
+    const join = document.getElementById('spec-join');
+    join?.classList.toggle('hidden', !canJoin);
+  }
+
+  setRoundHud(timer: number, emerald: number, crimson: number): void {
+    const t = Math.max(0, timer);
+    const m = Math.floor(t / 60);
+    const s = Math.floor(t % 60);
+    this.roundTimer.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+    this.scoreYou.textContent = String(emerald);
+    this.scoreBot.textContent = String(crimson);
+  }
+
+  fillShop(
+    cashLabel: string,
+    items: Array<{ id: string; label: string; price: number; owned: boolean }>,
+    onBuy: (id: string) => void,
+  ): void {
+    this.shopCash.textContent = cashLabel;
+    this.shopList.replaceChildren();
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-item';
+      btn.disabled = item.owned;
+      btn.innerHTML = `<span>${item.label}</span><span>${item.owned ? 'EQUIPPED' : 'SELECT'}</span>`;
+      btn.addEventListener('click', () => onBuy(item.id));
+      this.shopList.appendChild(btn);
+    }
+  }
+
+  get buyButton(): HTMLButtonElement {
+    return this.buyBtn;
+  }
+
+  flashHit(kill: boolean, head: boolean): void {
+    this.hitT = 0.12;
+    this.hitKill = kill;
+    this.hitHead = head;
+  }
+
+  showKill(name: string, headshot: boolean): void {
+    if (this.killStreakT > 0) this.killStreak += 1;
+    else this.killStreak = 1;
+    this.killStreakT = 3.2;
+    this.killBannerT = 2.1;
+    this.killName.textContent = `LIQUIDATED ${name}`;
+    this.killHead.classList.toggle('hidden', !headshot);
+    this.killStack.textContent =
+      this.killStreak >= 3 ? 'TRIPLE KILL' : this.killStreak === 2 ? 'DOUBLE KILL' : '';
+    this.killBanner.classList.remove('hidden');
+  }
+
+  update(
+    dt: number,
+    player: Player,
+    bots: readonly Bot[],
+    kills: KillEvent[],
+    popups: DamagePopup[],
+    camera: THREE.Camera,
+    scoreboard: boolean,
+    fps: number,
+    frameMs: number,
+    tickRate: number,
+    speed: number,
+    gap: number,
+    spectating: boolean,
+    rows: ScoreRow[],
+  ): void {
+    if (player.health !== this.lastHp) {
+      this.lastHp = player.health;
+      this.hpVal.textContent = String(Math.ceil(player.health));
+      this.hpBar.style.width = `${player.health}%`;
+      this.hpBar.classList.add('flash');
+    }
+    if (player.armor !== this.lastAp) {
+      this.lastAp = player.armor;
+      this.apVal.textContent = String(Math.ceil(player.armor));
+      this.apBar.style.width = `${player.armor}%`;
+      this.apBar.classList.add('flash');
+    }
+    if (player.hurtFlash > 0) player.hurtFlash = Math.max(0, player.hurtFlash - dt * 2.2);
+    else {
+      this.hpBar.classList.remove('flash');
+      this.apBar.classList.remove('flash');
+    }
+    const st = player.state;
+    if (st.mag !== this.lastMag) {
+      this.lastMag = st.mag;
+      this.ammoMag.textContent = player.weapon === 'knife' ? '—' : String(st.mag);
+    }
+    if (st.reserve !== this.lastRes) {
+      this.lastRes = st.reserve;
+      this.ammoRes.textContent = player.weapon === 'knife' ? '—' : String(st.reserve);
+    }
+    if (this.slot1 && this.slot2 && this.slot3) {
+      this.slot1.disabled = !player.primary;
+      this.slot1.textContent = player.primary ? '1' : '—';
+      this.slot2.textContent = '2';
+      this.slot3.textContent = '3';
+      this.slot1.classList.toggle('on', player.def.slot === 1);
+      this.slot2.classList.toggle('on', player.def.slot === 2);
+      this.slot3.classList.toggle('on', player.def.slot === 3);
+    }
+    if (player.def.name !== this.lastWeapon) {
+      this.lastWeapon = player.def.name;
+      this.weaponName.textContent = player.def.name;
+    }
+    const reloading = player.state.reload > 0;
+    this.reloadHint.classList.toggle('hidden', !reloading);
+    if (reloading) {
+      const done = 1 - player.state.reload / player.def.reloadTime;
+      this.reloadBar.style.width = `${Math.round(done * 100)}%`;
+    }
+    if (this.killStreakT > 0) this.killStreakT = Math.max(0, this.killStreakT - dt);
+    if (this.killBannerT > 0) {
+      this.killBannerT = Math.max(0, this.killBannerT - dt);
+      if (this.killBannerT <= 0) this.killBanner.classList.add('hidden');
+    }
+    this.firemode.textContent = reloading
+      ? 'RELOADING'
+      : player.weapon === 'knife'
+        ? 'MELEE'
+        : player.def.automatic
+          ? 'AUTO'
+          : 'SEMI';
+
+    this.cashVal.textContent = 'EMERALD';
+    this.respawn.classList.toggle('hidden', player.alive || spectating);
+    if (!player.alive) this.respawn.textContent = `RESPAWN  ${player.respawn.toFixed(1)}`;
+    this.crosshair.style.opacity = (player.alive || spectating) && player.ads < 0.45 ? '1' : '0';
+
+    this.scoreboard.classList.toggle('hidden', !scoreboard);
+    if (scoreboard) this.fillScoreboard(rows);
+
+    if (gap > this.shownGap) this.shownGap = gap;
+    else this.shownGap += (gap - this.shownGap) * (1 - Math.exp(-dt / 0.07));
+    const gapPx = Math.round(this.shownGap);
+    if (gapPx !== this.lastGap) {
+      this.lastGap = gapPx;
+      this.crosshair.style.setProperty('--gap', `${gapPx}px`);
+    }
+
+    if (this.hitT > 0) {
+      this.hitT -= dt;
+      this.hitmarker.classList.add('show');
+      this.hitmarker.classList.toggle('kill', this.hitKill);
+      this.hitmarker.classList.toggle('head', this.hitHead);
+    } else {
+      this.hitmarker.classList.remove('show', 'kill', 'head');
+    }
+
+    if (!player.alive && !spectating) {
+      this.hurt.style.opacity = '0.42';
+      this.hitDir.style.opacity = '0';
+    } else if (player.lastHurt > 0 && player.alive) {
+      player.lastHurt = Math.max(0, player.lastHurt - dt);
+      const t = player.lastHurt / 0.55;
+      this.hurt.style.opacity = String(Math.min(0.92, 0.28 + t * 0.64));
+      this.hitDir.style.opacity = String(Math.min(1, t * 1.4));
+      this.hitDir.style.transform = `translate(-50%, -50%) rotate(${player.hurtDir}rad)`;
+    } else {
+      this.hurt.style.opacity = '0';
+      this.hitDir.style.opacity = '0';
+    }
+
+    this.updateFeed(kills);
+    this.updatePopups(popups, camera);
+    this.updateHpBars(bots, camera);
+    this.updateChevrons(bots, camera);
+
+    this.debugEl.style.display = this.showDebug ? 'block' : 'none';
+    if (this.showDebug) {
+      this.debugEl.textContent =
+        `${fps.toFixed(0)} FPS  ${frameMs.toFixed(2)} ms\n` +
+        `TICK ${tickRate.toFixed(0)} Hz\n` +
+        `SPD ${speed.toFixed(0)} u/s\n` +
+        `POS ${player.pos.x.toFixed(0)} ${player.pos.y.toFixed(0)} ${player.pos.z.toFixed(0)}\n` +
+        `${player.onGround ? 'GROUND' : 'AIR'}${player.crouching ? ' CROUCH' : ''}`;
+    }
+  }
+
+  private fillScoreboard(rows: ScoreRow[]): void {
+    let html = '';
+    for (const row of rows) {
+      html += `<tr class="${row.you ? 'you' : ''}"><td>${row.name}</td><td>${row.team}</td><td>${row.kills}</td><td>${row.deaths}</td><td>${row.headshots}</td></tr>`;
+    }
+    if (this.sbBody.innerHTML !== html) this.sbBody.innerHTML = html;
+  }
+
+  private updateFeed(kills: KillEvent[]): void {
+    for (let i = 0; i < this.feedNodes.length; i++) {
+      const node = this.feedNodes[i]!;
+      const ev = kills[i];
+      if (!ev) {
+        node.classList.add('hidden');
+        continue;
+      }
+      node.classList.remove('hidden');
+      node.innerHTML = `<b>${ev.killer}</b> <span>${ev.weapon}${ev.headshot ? ' ✶' : ''}</span> <b>${ev.victim}</b>`;
+    }
+  }
+
+  private updateHpBars(bots: readonly Bot[], camera: THREE.Camera): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < this.hpNodes.length; i++) {
+      const node = this.hpNodes[i]!;
+      const fill = this.hpFills[i]!;
+      const bot = bots[i];
+      if (!bot || !bot.active || !bot.alive || bot.lastHit <= 0) {
+        node.classList.add('hidden');
+        continue;
+      }
+      this.proj.set(bot.pos.x, bot.pos.y + bot.height + 10, bot.pos.z).project(camera);
+      if (this.proj.z > 1) {
+        node.classList.add('hidden');
+        continue;
+      }
+      const sx = (this.proj.x * 0.5 + 0.5) * w;
+      const sy = (-this.proj.y * 0.5 + 0.5) * h;
+      node.classList.remove('hidden');
+      node.style.transform = `translate(${sx}px, ${sy}px)`;
+      node.style.opacity = String(Math.min(1, bot.lastHit / 0.35));
+      fill.style.width = `${Math.max(0, bot.health)}%`;
+    }
+  }
+
+  private updateChevrons(bots: readonly Bot[], camera: THREE.Camera): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < this.chevrons.length; i++) {
+      const node = this.chevrons[i]!;
+      const bot = bots[i];
+      if (!bot || !bot.active || !bot.alive || bot.team !== 'emerald') {
+        node.classList.add('hidden');
+        continue;
+      }
+      this.proj.set(bot.pos.x, bot.pos.y + bot.height + 22, bot.pos.z).project(camera);
+      if (this.proj.z > 1) {
+        node.classList.add('hidden');
+        continue;
+      }
+      const sx = (this.proj.x * 0.5 + 0.5) * w;
+      const sy = (-this.proj.y * 0.5 + 0.5) * h;
+      node.classList.remove('hidden');
+      node.style.left = `${sx}px`;
+      node.style.top = `${sy}px`;
+    }
+  }
+
+  private updatePopups(popups: DamagePopup[], camera: THREE.Camera): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < this.popupNodes.length; i++) {
+      const node = this.popupNodes[i]!;
+      const p = popups[i];
+      if (!p || !p.active) {
+        node.classList.add('hidden');
+        continue;
+      }
+      this.proj.set(p.x, p.y, p.z).project(camera);
+      if (this.proj.z > 1) {
+        node.classList.add('hidden');
+        continue;
+      }
+      const sx = (this.proj.x * 0.5 + 0.5) * w;
+      const sy = (-this.proj.y * 0.5 + 0.5) * h;
+      node.classList.remove('hidden');
+      node.textContent = String(Math.round(p.amount));
+      node.style.transform = `translate(${sx}px, ${sy}px)`;
+      node.style.opacity = String(Math.max(0, p.life / p.maxLife));
+      node.classList.toggle('head', p.headshot);
+    }
+  }
+}

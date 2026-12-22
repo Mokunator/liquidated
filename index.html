@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>LIQUIDATED v1.0</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud" aria-hidden="true">
+      <div id="debug"></div>
+      <div id="killfeed"></div>
+      <div id="chevron-layer"></div>
+      <div id="crosshair">
+        <span class="ch ch-t"></span>
+        <span class="ch ch-b"></span>
+        <span class="ch ch-l"></span>
+        <span class="ch ch-r"></span>
+        <span class="ch-dot"></span>
+      </div>
+      <div id="hitmarker">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div id="damage-layer"></div>
+      <div id="hurt"></div>
+      <div id="hit-dir"><i></i></div>
+      <div id="reload-hint" class="hidden"><i id="reload-bar"></i></div>
+      <div id="kill-banner" class="hidden">
+        <div id="kill-stack"></div>
+        <div id="kill-name">LIQUIDATED</div>
+        <div id="kill-head" class="hidden">HEADSHOT</div>
+      </div>
+      <div id="hp-layer"></div>
+      <div id="bottom-left">
+        <div class="hud-block">
+          <span class="hud-k">HP</span>
+          <span id="hp-val" class="hud-v">100</span>
+        </div>
+        <div class="hud-block">
+          <span class="hud-k">ARMOR</span>
+          <span id="ap-val" class="hud-v">100</span>
+        </div>
+        <div class="bar"><i id="hp-bar"></i></div>
+        <div class="bar armor"><i id="ap-bar"></i></div>
+      </div>
+      <div id="bottom-right">
+        <div class="hud-block cash">
+          <span class="hud-k">SQUAD</span>
+          <span id="cash-val" class="hud-v">EMERALD</span>
+        </div>
+        <div id="weapon-name">V-47</div>
+        <div id="ammo"><span id="ammo-mag">30</span><span class="reserve">/ <span id="ammo-res">90</span></span></div>
+        <div id="firemode">AUTO</div>
+      </div>
+      <div id="top-center">
+        <div id="scoreline">
+          <span class="team-em">EMERALD</span>
+          <span id="score-you">0</span>
+          <span class="sep">—</span>
+          <span id="round-timer">3:00</span>
+          <span class="sep">—</span>
+          <span id="score-bot">0</span>
+          <span class="team-cr">CRIMSON</span>
+        </div>
+        <div id="alive-line">FIRST TO 25</div>
+        <div id="round-line" class="hidden">LIVE <span id="round-phase">0</span></div>
+      </div>
+      <button id="buy-btn" type="button">LOADOUT [B]</button>
+      <button id="pause-btn" class="hidden" type="button" aria-label="Pause">
+        <span></span><span></span>
+      </button>
+      <div id="touch" class="hidden">
+        <div id="stick-rest" aria-hidden="true"><i></i></div>
+        <div id="stick"><i id="stick-knob"></i></div>
+        <button id="btn-fire-left" type="button" aria-label="Fire left">FIRE</button>
+        <button id="sprint-lock" class="hidden" type="button">SPRINT LOCKED</button>
+        <div id="weapon-slots">
+          <button id="slot-1" type="button" data-slot="1">1</button>
+          <button id="slot-2" type="button" data-slot="2">2</button>
+          <button id="slot-3" type="button" data-slot="3">3</button>
+        </div>
+        <div id="touch-actions">
+          <button id="btn-jump" type="button" aria-label="Jump">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l7 8h-4v8H9v-8H5z"/></svg>
+          </button>
+          <button id="btn-crouch" type="button" aria-label="Crouch">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20l-7-8h4V4h6v8h4z"/></svg>
+          </button>
+          <button id="btn-reload" type="button" aria-label="Reload">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L8 6l4 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg>
+          </button>
+          <button id="btn-ads" type="button" aria-label="Aim">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="1.6"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          </button>
+          <button id="btn-fire" type="button" aria-label="Fire">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3.2M12 17.8V21M3 12h3.2M17.8 12H21" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="scope" class="hidden"><i></i></div>
+      <div id="extract-hint" class="hidden">EXTRACT</div>
+      <div id="respawn" class="hidden">RESPAWNING</div>
+      <div id="spec-hud" class="hidden">
+        <div id="spec-name">SPECTATING</div>
+        <div class="spec-actions">
+          <button id="spec-prev" type="button">PREV</button>
+          <button id="spec-cam" type="button">POV</button>
+          <button id="spec-next" type="button">NEXT</button>
+          <button id="spec-join" type="button">JOIN MATCH</button>
+        </div>
+      </div>
+      <div id="buy-menu" class="hidden">
+        <div class="shop-card">
+          <div class="sb-title">LOADOUT SWAP</div>
+          <div id="shop-cash">EMERALD KIT</div>
+          <div id="shop-list"></div>
+          <button id="shop-close" type="button">CLOSE</button>
+        </div>
+      </div>
+      <div id="match-end" class="hidden">
+        <div class="shop-card end-card">
+          <div class="sb-title" id="match-title">MATCH COMPLETE</div>
+          <p id="match-score">0 - 0</p>
+          <div id="match-stats"></div>
+          <button id="play-again" type="button">PLAY AGAIN</button>
+          <button id="return-lobby" type="button">RETURN TO LOBBY</button>
+        </div>
+      </div>
+      <div id="scoreboard" class="hidden">
+        <div class="sb-title">LIQUIDATIONS</div>
+        <table>
+          <thead>
+            <tr><th>AGENT</th><th>TEAM</th><th>K</th><th>D</th><th>HS</th></tr>
+          </thead>
+          <tbody id="sb-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="menu">
+      <div class="lobby-shell">
+        <header class="lobby-top">
+          <div class="brand">
+            <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="16" stroke="#00E676" stroke-width="2.4" fill="none"/>
+              <circle cx="32" cy="32" r="3.2" fill="#00E676"/>
+              <path d="M32 8v8M32 48v8M8 32h8M48 32h8" stroke="#00E676" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M22 40.5h11.5l2.2-4.2H42l1.6 3.2H46v3.2h-3.2l-1.4 4.4H28.8L26 42.8H22z" fill="#00E676"/>
+            </svg>
+            <h1>LIQUIDATED</h1>
+          </div>
+          <nav class="lobby-tabs">
+            <button class="tab on" data-tab="play" type="button">LOBBY</button>
+            <button class="tab" data-tab="loadout" type="button">LOADOUT & STYLE</button>
+            <button class="tab" data-tab="settings" type="button">SETTINGS</button>
+          </nav>
+          <div class="lobby-account">
+            <button id="connect-wallet" type="button">CONNECT PHANTOM</button>
+            <button id="dev-login" class="ghost hidden" type="button">DEV LOGIN</button>
+            <div id="wallet-pill" class="wallet-pill hidden">
+              <span id="wallet-pill-name">AGENT</span>
+              <span id="player-wallet">----</span>
+            </div>
+          </div>
+        </header>
+        <aside class="lobby-telemetry">
+          <div id="player-card" class="player-card">
+            <div class="telemetry-k">AGENT</div>
+            <div id="player-callsign">GUEST</div>
+            <div class="stat-row"><span>LIQUIDATIONS</span><b id="stat-liq">0</b></div>
+            <div class="stat-row"><span>K/D</span><b id="stat-kd">0.00</b></div>
+            <div class="stat-row"><span>WINS</span><b id="stat-wins">0</b></div>
+            <div id="player-stats" class="hidden">LIQ 0 · D 0 · K/D 0.00 · HS 0 · WINS 0</div>
+          </div>
+          <div id="status-live" class="live-badge"><i></i><span id="status-live-text">0 ONLINE · 0/6 IN ARENA · EMERALD 0 - 0 CRIMSON</span></div>
+          <div id="server-status" class="hidden">
+            <span id="status-online">PLAYERS ONLINE 0</span>
+            <span id="status-score">EMERALD 0 — 0 CRIMSON</span>
+            <span id="status-slots">0 / 6 FIGHTERS IN ARENA</span>
+          </div>
+        </aside>
+        <section class="panel tab-panel hidden lobby-drawer" data-panel="loadout">
+          <div class="choice-label">PRIMARY</div>
+          <div class="choice-row" id="primary-picks">
+            <button type="button" data-primary="rifle" class="on">V-47 Rifle</button>
+            <button type="button" data-primary="m4">M4-S Tactical</button>
+            <button type="button" data-primary="smg">K-9 SMG</button>
+          </div>
+          <div class="choice-label">SECONDARY</div>
+          <div class="choice-row" id="secondary-picks">
+            <button type="button" data-secondary="pistol" class="on">P-12 Sidearm</button>
+            <button type="button" data-secondary="deagle">D-50 Heavy</button>
+          </div>
+          <div class="choice-label">VISOR GLOW</div>
+          <div class="choice-row" id="lobby-visor">
+            <button type="button" data-visor="emerald" class="on">Emerald</button>
+            <button type="button" data-visor="cyan">Cyan</button>
+            <button type="button" data-visor="gold">Gold</button>
+            <button type="button" data-visor="crimson">Crimson</button>
+            <button type="button" data-visor="violet">Violet</button>
+          </div>
+          <div class="choice-label">ARMOR FINISH</div>
+          <div class="choice-row" id="lobby-armor">
+            <button type="button" data-armor="obsidian" class="on">Obsidian</button>
+            <button type="button" data-armor="carbon">Carbon</button>
+            <button type="button" data-armor="desert">Desert</button>
+            <button type="button" data-armor="arctic">Arctic</button>
+          </div>
+          <div class="choice-label">HEADGEAR</div>
+          <div class="choice-row" id="lobby-headgear">
+            <button type="button" data-headgear="helmet" class="on">Helmet</button>
+            <button type="button" data-headgear="hood">Hood</button>
+            <button type="button" data-headgear="cyber">Cyber</button>
+          </div>
+        </section>
+        <section class="panel tab-panel hidden lobby-drawer" data-panel="settings">
+          <ul class="controls">
+            <li><kbd>WASD</kbd> Move</li>
+            <li><kbd>MOUSE</kbd> Look / Fire</li>
+            <li><kbd>RMB</kbd> Aim down sights</li>
+            <li><kbd>SPACE</kbd> Jump</li>
+            <li><kbd>CTRL</kbd> Crouch</li>
+            <li><kbd>SHIFT</kbd> Walk</li>
+            <li><kbd>R</kbd> Reload</li>
+            <li><kbd>1 2 3</kbd> Primary / Sidearm / Blade</li>
+            <li><kbd>B</kbd> Loadout</li>
+            <li><kbd>TAB</kbd> Scoreboard</li>
+            <li><kbd>← →</kbd> Spectate cycle</li>
+            <li><kbd>V</kbd> POV / Chase</li>
+          </ul>
+          <label class="sens desktop-sens">
+            Desktop Sensitivity
+            <input id="sens" type="range" min="0.2" max="4" step="0.05" value="1.15" />
+            <span id="sens-val">1.15</span>
+          </label>
+          <label class="sens look-sens-row">
+            Mobile Look Sensitivity
+            <input id="look-sens" type="range" min="0.25" max="1.5" step="0.05" value="0.55" />
+            <span id="look-sens-val">0.55</span>
+          </label>
+          <label class="sens">
+            Master Volume
+            <input id="vol" type="range" min="0" max="1" step="0.05" value="1" />
+            <span id="vol-val">1.00</span>
+          </label>
+          <label class="sens">
+            FOV
+            <input id="fov" type="range" min="80" max="110" step="1" value="90" />
+            <span id="fov-val">90</span>
+          </label>
+          <label class="sens autofire-row">
+            Auto-Fire (Mobile)
+            <input id="autofire" type="checkbox" />
+          </label>
+          <label class="sens autofire-row">
+            Aim Assist (Mobile)
+            <input id="aim-assist" type="checkbox" checked />
+          </label>
+        </section>
+        <div class="lobby-actions">
+          <p id="queue-hint" class="hint hidden">NEXT IN QUEUE — spectating until a slot opens.</p>
+          <button id="play-tdm" type="button">JOIN FIGHT</button>
+          <button id="demo-tdm" class="ghost" type="button">DEMO</button>
+          <button id="spectate-match" class="ghost" type="button">SPECTATE LIVE</button>
+        </div>
+      </div>
+    </div>
+    <div id="creator" class="hidden">
+      <div class="creator-card">
+        <div class="eyebrow">FIRST DEPLOYMENT</div>
+        <h2>CREATE YOUR AGENT</h2>
+        <label class="sens">Callsign <input id="creator-callsign" maxlength="16" placeholder="AGENT01" /></label>
+        <div id="creator-callsign-status" class="hint">3–16 letters or numbers</div>
+        <div class="choice-label">VISOR GLOW</div>
+        <div class="choice-row" id="creator-visor">
+          <button type="button" data-visor="emerald" class="on">Emerald</button>
+          <button type="button" data-visor="cyan">Cyan</button>
+          <button type="button" data-visor="gold">Gold</button>
+          <button type="button" data-visor="crimson">Crimson</button>
+          <button type="button" data-visor="violet">Violet</button>
+        </div>
+        <div class="choice-label">ARMOR FINISH</div>
+        <div class="choice-row" id="creator-armor">
+          <button type="button" data-armor="obsidian" class="on">Obsidian Matte</button>
+          <button type="button" data-armor="carbon">Carbon Slate</button>
+          <button type="button" data-armor="desert">Desert Sand</button>
+          <button type="button" data-armor="arctic">Arctic White</button>
+        </div>
+        <div class="choice-label">HEADGEAR</div>
+        <div class="choice-row" id="creator-headgear">
+          <button type="button" data-headgear="helmet" class="on">Tactical Helmet</button>
+          <button type="button" data-headgear="hood">Recon Hood</button>
+          <button type="button" data-headgear="cyber">Cyber Visor</button>
+        </div>
+        <button id="creator-save" type="button">SAVE & ENTER TERMINAL</button>
+      </div>
+    </div>
+    <div id="rotate-prompt" class="hidden">
+      <div>
+        <div class="eyebrow">LIQUIDATED</div>
+        <h2>ROTATE DEVICE TO LANDSCAPE</h2>
+        <p>Turn your phone sideways to deploy.</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
