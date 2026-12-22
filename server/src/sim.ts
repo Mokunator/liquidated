@@ -97,7 +97,7 @@ export class ArenaSim {
       }
       return { slot: existing.id, queued: false };
     }
-    if (this.humans() >= 6) {
+    if (this.matchLocked() || this.humans() >= 6) {
       if (!this.queue.includes(wallet)) this.queue.push(wallet);
       return { slot: -1, queued: true };
     }
@@ -128,6 +128,8 @@ export class ArenaSim {
       rttMs: 40,
       poses: [],
     };
+    this.rebalanceTeams();
+    const seated = this.slots.find((s) => s.human?.wallet === wallet);
     if (this.phase === 'lobby' || this.phase === 'countdown') {
       if (this.humans() >= 6) this.startMatch();
       else if (this.humans() >= LOBBY_MIN_PLAYERS) {
@@ -136,7 +138,15 @@ export class ArenaSim {
       }
     }
     this.syncClockHud();
-    return { slot: slot.id, queued: false };
+    return { slot: seated?.id ?? slot.id, queued: false };
+  }
+
+  slotOf(wallet: string): number {
+    return this.slots.find((s) => s.human?.wallet === wallet)?.id ?? -1;
+  }
+
+  private matchLocked(): boolean {
+    return this.phase === 'buy' || this.phase === 'live' || this.phase === 'round_end' || this.phase === 'match';
   }
 
   leave(wallet: string): void {
@@ -145,6 +155,7 @@ export class ArenaSim {
     if (!slot) return;
     slot.human = null;
     slot.bot = null;
+    this.rebalanceTeams();
     if (this.humans() === 0) {
       this.phase = 'lobby';
       this.phaseTime = 0;
@@ -220,6 +231,17 @@ export class ArenaSim {
       }));
   }
 
+  private rebalanceTeams(): void {
+    if (this.matchLocked()) return;
+    const humans = this.slots.map((slot) => slot.human).filter((human): human is HumanSlot => !!human);
+    for (const slot of this.slots) slot.human = null;
+    humans.forEach((human, index) => {
+      const team: TeamId = index % 2 === 0 ? 'emerald' : 'crimson';
+      const slot = this.slots.find((s) => s.team === team && !s.human) ?? this.slots.find((s) => !s.human);
+      if (slot) slot.human = human;
+    });
+  }
+
   private tickLobby(): void {
     if (this.humans() < LOBBY_MIN_PLAYERS) {
       this.phase = 'lobby';
@@ -240,6 +262,7 @@ export class ArenaSim {
   }
 
   private startMatch(): void {
+    this.rebalanceTeams();
     this.clock.start();
     this.phase = this.clock.phase;
     this.phaseTime = this.clock.phaseTime;

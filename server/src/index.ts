@@ -28,6 +28,7 @@ interface Client {
   ws: WebSocket;
   wallet: string | null;
   spectating: boolean;
+  slot: number;
 }
 
 const clients = new Set<Client>();
@@ -179,7 +180,7 @@ function rawBytes(raw: RawData): Uint8Array | null {
 
 wss.on('connection', (ws) => {
   enableNoDelay(ws);
-  const client: Client = { ws, wallet: null, spectating: true };
+  const client: Client = { ws, wallet: null, spectating: true, slot: -1 };
   clients.add(client);
   ws.send(JSON.stringify({ type: 'welcome', online: clients.size }));
   ws.on('message', (raw) => {
@@ -234,6 +235,7 @@ wss.on('connection', (ws) => {
           secondary === 'deagle' ? 'deagle' : 'pistol',
         );
         client.spectating = result.queued;
+        client.slot = result.slot;
         ws.send(JSON.stringify({ type: 'joined', slot: result.slot, queued: result.queued }));
         return;
       }
@@ -281,7 +283,15 @@ setInterval(() => {
   const snap = arena.snapshot(clients.size);
   const payload = encodeSnapshot(snap);
   for (const client of clients) {
-    if (client.ws.readyState === 1) client.ws.send(payload);
+    if (client.ws.readyState !== 1) continue;
+    if (client.wallet && !client.spectating) {
+      const slot = arena.slotOf(client.wallet);
+      if (slot >= 0 && slot !== client.slot) {
+        client.slot = slot;
+        client.ws.send(JSON.stringify({ type: 'joined', slot, queued: false }));
+      }
+    }
+    client.ws.send(payload);
   }
 }, 1000 / 40);
 

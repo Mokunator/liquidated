@@ -54,6 +54,6 @@ export const LOSS_BONUS_BASE = 1100;
 export const LOSS_BONUS_STEP = 300;
 export const LOSS_BONUS_CAP = 2000;
 export const LOBBY_COUNTDOWN = 30;
-export const LOBBY_MIN_PLAYERS = 3;
+export const LOBBY_MIN_PLAYERS = 2;
 export const SPAWN_PROTECT = 0;
 export const BUY_ZONE_Z = 400;

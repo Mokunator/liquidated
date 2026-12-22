@@ -312,8 +312,8 @@ export class Game {
       status.textContent =
         phase === 'countdown'
           ? 'MATCH STARTING'
-          : humans < 3
-            ? `WAITING FOR 3+ PLAYERS  ${humans}/6`
+          : humans < 2
+            ? `WAITING FOR 2+ PLAYERS  ${humans}/6`
             : `LOBBY  ${humans}/6`;
     }
     if (count) {
@@ -324,7 +324,7 @@ export class Game {
     if (roster) {
       const players = this.lastSnap?.lobby ?? [];
       roster.innerHTML = Array.from({ length: 6 }, (_, i) => {
-        const p = players[i];
+        const p = players.find((entry) => entry.slot === i);
         if (!p) return `<div class="slot empty">OPEN SLOT</div>`;
         return `<div class="slot ${p.team}"><b>${p.name}</b><span>${p.team.toUpperCase()}</span></div>`;
       }).join('');
@@ -803,7 +803,7 @@ export class Game {
     _bestHit.hit = false;
     for (const bot of this.bots) {
       if (!bot.active || !bot.alive || bot.id === this.localSlot) continue;
-      if (bot.team === (this.localSlot >= 0 && this.localSlot < 3 ? 'emerald' : 'crimson')) continue;
+      if (bot.team === this.localTeam()) continue;
       if (raycastActor(ox, oy, oz, dx, dy, dz, best, bot.id, bot.pos.x, bot.pos.y, bot.pos.z, bot.height, _actorHit)) {
         best = _actorHit.dist;
         _bestHit.hit = true;
@@ -1696,6 +1696,13 @@ export class Game {
     return phase === 'lobby' || phase === 'countdown';
   }
 
+  private localTeam(): 'emerald' | 'crimson' {
+    const local = this.lastSnap?.fighters.find((f) => f.id === this.localSlot)
+      ?? this.lastSnap?.lobby.find((p) => p.slot === this.localSlot);
+    if (local) return local.team;
+    return this.localSlot >= 3 ? 'crimson' : 'emerald';
+  }
+
   private inOnlineSession(): boolean {
     if (!this.net.connected || !this.started) return false;
     if (this.mode === 'spectate') return true;
@@ -1867,10 +1874,12 @@ export class Game {
 
   private onNet(msg: ServerMsg): void {
     if (msg.type === 'joined') {
+      const wasQueued = this.queued;
+      const firstJoin = !this.started;
       this.localSlot = msg.slot;
       this.queued = msg.queued;
       document.getElementById('queue-hint')?.classList.toggle('hidden', !msg.queued);
-      this.beginOnline(msg.queued);
+      if (firstJoin || wasQueued !== msg.queued) this.beginOnline(msg.queued);
       return;
     }
     if (msg.type === 'chat') {
@@ -1881,6 +1890,9 @@ export class Game {
     }
     if (msg.type === 'snapshot') {
       this.lastSnap = msg;
+      if (this.queued && (msg.phase === 'lobby' || msg.phase === 'countdown') && this.token) {
+        this.net.send(this.joinPayload());
+      }
       if (this.inOnlineSession()) {
         this.snaps.push(msg);
         this.applyAuthoritative(msg);

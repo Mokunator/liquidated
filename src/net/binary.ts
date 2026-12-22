@@ -367,7 +367,7 @@ function decodeFighter(bytes: Uint8Array, start: number): { value: FighterSnap; 
 
 function encodeLobby(p: LobbyPlayer): Uint8Array {
   const name = encodeString(p.name);
-  const buf = new Uint8Array(7 + name.length);
+  const buf = new Uint8Array(6 + name.length);
   buf[0] = p.slot;
   buf[1] = p.team === 'crimson' ? 1 : 0;
   buf[2] = Math.max(0, VISORS.indexOf(p.cosmetics.visor));
