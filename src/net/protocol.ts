@@ -1,4 +1,4 @@
-import type { TeamId, WeaponId } from '../game/types.ts';
+import type { RoundPhase, TeamId, WeaponId } from '../game/types.ts';
 
 export type VisorId = 'emerald' | 'cyan' | 'gold' | 'crimson' | 'violet';
 export type ArmorId = 'obsidian' | 'carbon' | 'desert' | 'arctic';
@@ -24,6 +24,8 @@ export interface CareerStats {
   headshots: number;
   wins: number;
   matches: number;
+  xp: number;
+  level: number;
 }
 
 export interface PlayerProfile extends Cosmetics {
@@ -107,7 +109,7 @@ export interface LobbyPlayer {
 export interface SnapshotMsg {
   type: 'snapshot';
   t: number;
-  phase: 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 'match';
+  phase: RoundPhase;
   phaseTime: number;
   scoreEmerald: number;
   scoreCrimson: number;
@@ -172,7 +174,7 @@ export const DEFAULT_COSMETICS: Cosmetics = {
 };
 
 export function emptyStats(): CareerStats {
-  return { liquidations: 0, deaths: 0, headshots: 0, wins: 0, matches: 0 };
+  return { liquidations: 0, deaths: 0, headshots: 0, wins: 0, matches: 0, xp: 0, level: 1 };
 }
 
 export function authMessage(wallet: string, nonce: string): string {

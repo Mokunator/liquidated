@@ -1,15 +1,47 @@
-export type WeaponId = 'smg' | 'rifle' | 'm4' | 'pistol' | 'deagle' | 'knife';
+export type WeaponId =
+  | 'smg'
+  | 'rifle'
+  | 'm4'
+  | 'pistol'
+  | 'deagle'
+  | 'rail'
+  | 'g18'
+  | 'mpx'
+  | 'vulcan'
+  | 'needle'
+  | 'scatter'
+  | 'burst'
+  | 'arc'
+  | 'swan'
+  | 'knife';
 export type WeaponSlot = 1 | 2 | 3;
 export type HitGroup = 'head' | 'chest' | 'limb';
 export type BrushKind = 'floor' | 'wall' | 'crate' | 'metal' | 'siteA' | 'siteB' | 'trim' | 'ramp';
-export type RoundPhase = 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 'match';
+export type RoundPhase = 'lobby' | 'countdown' | 'buy' | 'live' | 'round_end' | 'match' | 'extract' | 'liquidated' | 'banked';
 export type TeamId = 'emerald' | 'crimson';
 export type SpecCam = 'pov' | 'chase';
-export type GameMode = 'lobby' | 'play' | 'spectate';
+export type GameMode = 'lobby' | 'play';
+export type EnemyKind = 'scalper' | 'bruiser' | 'sniper' | 'maker';
 
-export const WEAPON_IDS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'knife'];
-export const PRIMARY_IDS: WeaponId[] = ['smg', 'rifle', 'm4'];
-export const SECONDARY_IDS: WeaponId[] = ['pistol', 'deagle'];
+export const WEAPON_IDS: WeaponId[] = [
+  'smg',
+  'rifle',
+  'm4',
+  'pistol',
+  'deagle',
+  'rail',
+  'g18',
+  'mpx',
+  'vulcan',
+  'needle',
+  'scatter',
+  'burst',
+  'arc',
+  'swan',
+  'knife',
+];
+export const PRIMARY_IDS: WeaponId[] = ['smg', 'mpx', 'rifle', 'm4', 'vulcan', 'rail', 'needle', 'scatter', 'burst', 'arc', 'swan'];
+export const SECONDARY_IDS: WeaponId[] = ['pistol', 'g18', 'deagle'];
 
 export interface AABB {
   minx: number;
@@ -79,6 +111,10 @@ export interface WeaponDef {
   pattern: RecoilKick[];
   scoped: boolean;
   suppressed: boolean;
+  pellets?: number;
+  burst?: number;
+  pierce?: number;
+  chain?: number;
 }
 
 export interface WeaponState {
@@ -97,6 +133,7 @@ export interface KillEvent {
   weapon: string;
   headshot: boolean;
   ttl: number;
+  callout?: string;
 }
 
 export interface DamagePopup {

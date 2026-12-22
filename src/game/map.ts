@@ -78,6 +78,21 @@ export const CRIMSON_SPAWNS = [
 
 export const PLAYER_SPAWN = EMERALD_SPAWNS[0]!;
 
+export const ENEMY_SPAWNS = [
+  { x: 0, y: 0, z: 500 },
+  { x: -90, y: 0, z: 520 },
+  { x: 90, y: 0, z: 520 },
+  { x: -340, y: 0, z: 360 },
+  { x: 340, y: 64, z: 280 },
+  { x: -340, y: 0, z: 80 },
+  { x: 340, y: 64, z: 80 },
+  { x: 0, y: 0, z: 220 },
+  { x: -180, y: 0, z: 140 },
+  { x: 180, y: 0, z: 140 },
+  { x: -40, y: 96, z: 20 },
+  { x: 40, y: 96, z: -20 },
+];
+
 export function teamSpawns(team: TeamId): typeof EMERALD_SPAWNS {
   return team === 'emerald' ? EMERALD_SPAWNS : CRIMSON_SPAWNS;
 }
@@ -93,102 +108,99 @@ export function buildBrushes(): Brush[] {
   brushes.push(wall(-H, -H, -H + W, H, 196));
   brushes.push(wall(H - W, -H, H, H, 196));
 
-  // Emerald spawn shell
-  brushes.push(wall(-196, -H + W, -172, -470, 150));
-  brushes.push(wall(172, -H + W, 196, -470, 150));
-  brushes.push(crate(-150, -560, 52, 40, 52));
-  brushes.push(crate(98, -560, 52, 40, 52));
-  brushes.push(crate(-128, -470, 44, 32, 28, 0, 'metal'));
-  brushes.push(crate(84, -470, 44, 32, 28, 0, 'metal'));
+  // Spawn courtyard walls and market crates
+  brushes.push(wall(-220, -H + W, -196, -470, 132, 'trim'));
+  brushes.push(wall(196, -H + W, 220, -470, 132, 'trim'));
+  brushes.push(crate(-156, -560, 48, 34, 40));
+  brushes.push(crate(108, -560, 48, 34, 40));
+  brushes.push(crate(-70, -470, 36, 28, 28, 0, 'crate'));
+  brushes.push(crate(34, -470, 36, 28, 28, 0, 'crate'));
 
-  // Crimson spawn shell
-  brushes.push(wall(-196, 470, -172, H - W, 150));
-  brushes.push(wall(172, 470, 196, H - W, 150));
-  brushes.push(crate(-150, 508, 52, 40, 52));
-  brushes.push(crate(98, 508, 52, 40, 52));
-  brushes.push(crate(-128, 442, 44, 32, 28, 0, 'metal'));
-  brushes.push(crate(84, 442, 44, 32, 28, 0, 'metal'));
+  // Mid plaza archway bridge
+  brushes.push(wall(-168, -28, -140, 28, 168, 'trim'));
+  brushes.push(wall(140, -28, 168, 28, 168, 'trim'));
+  brushes.push(brush(-168, 88, -28, 168, 108, 28, 'ramp'));
+  brushes.push(...stairs(-36, -120, 36, -72, 5, 18, true, 1));
+  brushes.push(...stairs(-36, 72, 36, 120, 5, 18, true, -1));
 
-  // Two lanes only: seal the old mid corridor
-  brushes.push(wall(-128, -392, -104, 392));
-  brushes.push(wall(104, -392, 128, 392));
+  // Market stalls / awning posts
+  brushes.push(crate(-92, -210, 54, 42, 36));
+  brushes.push(crate(38, -210, 54, 42, 36));
+  brushes.push(crate(-40, 168, 80, 36, 28, 0, 'crate'));
+  brushes.push(wall(-118, -248, -108, -168, 78, 'trim'));
+  brushes.push(wall(108, -248, 118, -168, 78, 'trim'));
 
-  // Left crate alley
-  brushes.push(wall(-430, -392, -406, -150));
-  brushes.push(wall(-430, -40, -406, 150));
-  brushes.push(wall(-430, 260, -406, 392));
-  brushes.push(wall(-250, -392, -226, -150));
-  brushes.push(wall(-250, -40, -226, 150));
-  brushes.push(wall(-250, 260, -226, 392));
-  brushes.push(crate(-390, -250, 48, 56, 48));
-  brushes.push(crate(-330, -40, 52, 36, 36, 0, 'metal'));
-  brushes.push(crate(-392, 180, 50, 64, 50));
-  brushes.push(crate(-318, 300, 46, 40, 70));
+  // Lane separators with openings
+  brushes.push(wall(-250, -392, -226, -90, 148, 'trim'));
+  brushes.push(wall(-250, 50, -226, 392, 148, 'trim'));
+  brushes.push(wall(226, -392, 250, -90, 148, 'trim'));
+  brushes.push(wall(226, 50, 250, 392, 148, 'trim'));
 
-  // Right long corridor
-  brushes.push(wall(226, -392, 250, -80));
-  brushes.push(wall(226, 40, 250, 200));
-  brushes.push(wall(226, 300, 250, 392));
-  brushes.push(wall(406, -392, 430, -80));
-  brushes.push(wall(406, 40, 430, 200));
-  brushes.push(wall(406, 300, 430, 392));
-  brushes.push(crate(300, -250, 48, 52, 56));
-  brushes.push(crate(348, 20, 40, 32, 72, 0, 'metal'));
-  brushes.push(crate(292, 230, 54, 44, 44));
+  // B alley colonnade / tunnel
+  brushes.push(wall(-430, -392, -406, 392, 156));
+  brushes.push(wall(-392, -40, -368, 40, 92, 'trim'));
+  brushes.push(wall(-392, 120, -368, 200, 92, 'trim'));
+  brushes.push(brush(-400, 84, -20, -300, 100, 80, 'ramp'));
+  brushes.push(crate(-400, -280, 42, 78, 70, 0, 'metal'));
+  brushes.push(crate(-400, -70, 42, 78, 70, 0, 'metal'));
+  brushes.push(crate(-392, 220, 48, 70, 64, 0, 'metal'));
+  brushes.push(crate(-330, -180, 58, 40, 40));
+  brushes.push(crate(-318, 60, 52, 36, 44, 0, 'metal'));
 
-  // Mid cover and overhead catwalk
-  brushes.push(crate(-36, -36, 72, 40, 72, 0, 'metal'));
-  brushes.push(crate(-88, -210, 44, 56, 44));
-  brushes.push(crate(44, 166, 44, 56, 44));
-  brushes.push(crate(-28, 250, 56, 32, 36));
-  brushes.push(crate(-28, -286, 56, 32, 36));
-  brushes.push(...stairs(-36, -118, 36, -70, 4, 18, true, 1));
-  brushes.push(brush(-110, 64, -70, 110, 80, 70, 'ramp'));
-  brushes.push(...stairs(-36, 70, 36, 118, 4, 18, true, -1));
-  brushes.push(crate(-96, -20, 28, 24, 28, 80, 'metal'));
-  brushes.push(crate(68, -8, 28, 24, 28, 80, 'metal'));
+  // A-site terrace
+  brushes.push(wall(406, -392, 430, 392, 156));
+  brushes.push(brush(270, 48, -40, 406, 64, 320, 'siteA'));
+  brushes.push(...stairs(270, -140, 360, -40, 5, 13, true, 1));
+  brushes.push(brush(360, 48, -140, 406, 64, -40, 'ramp'));
+  brushes.push(crate(300, 40, 46, 42, 40, 64, 'crate'));
+  brushes.push(crate(348, 160, 40, 48, 44, 64, 'crate'));
+  brushes.push(wall(286, 220, 360, 244, 36, 'trim'));
+  brushes.push(crate(292, -220, 50, 38, 36));
+  brushes.push(wall(270, 40, 292, 120, 28, 'trim'));
 
-  // Connector cover
-  brushes.push(crate(-210, -20, 36, 40, 56));
-  brushes.push(crate(174, -20, 36, 40, 56));
-  brushes.push(crate(-200, -300, 40, 36, 36, 0, 'metal'));
-  brushes.push(crate(160, 264, 40, 36, 36, 0, 'metal'));
+  // Plaza cover
+  brushes.push(crate(-78, -300, 42, 38, 34));
+  brushes.push(crate(42, -270, 38, 34, 38, 0, 'metal'));
+  brushes.push(crate(-58, 290, 46, 36, 32));
+  brushes.push(crate(68, 300, 40, 40, 36, 0, 'metal'));
+  brushes.push(crate(-196, -16, 30, 42, 46));
+  brushes.push(crate(166, -16, 30, 42, 46));
 
   return brushes;
 }
 
 export function buildWaypoints(): { points: Waypoint[]; edges: number[][] } {
   const points: Waypoint[] = [
-    { x: 0, y: 0, z: -500 }, // 0 emerald spawn
-    { x: 0, y: 0, z: -360 }, // 1 emerald mid exit
-    { x: 0, y: 0, z: -180 }, // 2 mid south
-    { x: 0, y: 0, z: 0 }, // 3 mid
-    { x: 0, y: 0, z: 180 }, // 4 mid north
-    { x: 0, y: 0, z: 360 }, // 5 crimson mid exit
-    { x: 0, y: 0, z: 500 }, // 6 crimson spawn
-    { x: -340, y: 0, z: -360 }, // 7 emerald left
-    { x: -340, y: 0, z: -120 }, // 8 left south
-    { x: -340, y: 0, z: 80 }, // 9 left mid
-    { x: -340, y: 0, z: 300 }, // 10 left north
-    { x: -340, y: 0, z: 360 }, // 11 crimson left
-    { x: 340, y: 0, z: -360 }, // 12 emerald right
-    { x: 340, y: 0, z: -140 }, // 13 right south
-    { x: 340, y: 0, z: 80 }, // 14 right mid
-    { x: 340, y: 0, z: 300 }, // 15 right north
-    { x: 340, y: 0, z: 360 }, // 16 crimson right
-    { x: -180, y: 0, z: -180 }, // 17 mid-left south
-    { x: 180, y: 0, z: -180 }, // 18 mid-right south
-    { x: -180, y: 0, z: 180 }, // 19 mid-left north
-    { x: 180, y: 0, z: 180 }, // 20 mid-right north
-    { x: 0, y: 80, z: 0 }, // 21 catwalk
-    { x: -78, y: 0, z: -528 }, // 22 emerald left spawn
-    { x: 78, y: 0, z: -528 }, // 23 emerald right spawn
-    { x: -78, y: 0, z: 528 }, // 24 crimson left spawn
-    { x: 78, y: 0, z: 528 }, // 25 crimson right spawn
-    { x: -200, y: 0, z: -430 }, // 26 emerald left exit
-    { x: 200, y: 0, z: -430 }, // 27 emerald right exit
-    { x: -200, y: 0, z: 430 }, // 28 crimson left exit
-    { x: 200, y: 0, z: 430 }, // 29 crimson right exit
+    { x: 0, y: 0, z: -500 },
+    { x: 0, y: 0, z: -360 },
+    { x: 0, y: 0, z: -180 },
+    { x: 0, y: 0, z: 0 },
+    { x: 0, y: 0, z: 180 },
+    { x: 0, y: 0, z: 360 },
+    { x: 0, y: 0, z: 500 },
+    { x: -340, y: 0, z: -360 },
+    { x: -340, y: 0, z: -120 },
+    { x: -340, y: 0, z: 80 },
+    { x: -340, y: 0, z: 300 },
+    { x: -340, y: 0, z: 360 },
+    { x: 340, y: 0, z: -360 },
+    { x: 340, y: 0, z: -140 },
+    { x: 340, y: 64, z: 80 },
+    { x: 340, y: 64, z: 220 },
+    { x: 340, y: 64, z: 300 },
+    { x: -180, y: 0, z: -180 },
+    { x: 180, y: 0, z: -180 },
+    { x: -180, y: 0, z: 180 },
+    { x: 180, y: 0, z: 180 },
+    { x: 0, y: 96, z: 0 },
+    { x: -78, y: 0, z: -528 },
+    { x: 78, y: 0, z: -528 },
+    { x: -78, y: 0, z: 528 },
+    { x: 78, y: 0, z: 528 },
+    { x: -200, y: 0, z: -430 },
+    { x: 200, y: 0, z: -430 },
+    { x: -200, y: 0, z: 430 },
+    { x: 200, y: 0, z: 430 },
   ];
 
   const links: Array<[number, number]> = [
@@ -235,7 +247,7 @@ const _open: number[] = [];
 const _came: number[] = [];
 const _g: number[] = [];
 const _f: number[] = [];
-const _closed: Uint8Array = new Uint8Array(64);
+const _closed: Uint8Array = new Uint8Array(128);
 
 export function findPath(
   points: readonly Waypoint[],

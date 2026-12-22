@@ -206,6 +206,28 @@ function buildM4(): THREE.Group {
   return g;
 }
 
+function buildRail(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'rail';
+  g.add(box(0.062, 0.07, 0.42, 0x1a2228, 0, 0.012, -0.02, 0.72, 0.32));
+  g.add(box(0.05, 0.03, 0.28, 0x243038, 0, 0.052, -0.04, 0.6, 0.38));
+  g.add(rail(-0.18, 0.08, 0.07));
+  const coil = cyl(0.028, 0.08, 0x00e676, 0, 0.03, -0.22, 0.2, 0.25);
+  coil.name = 'coil';
+  g.add(coil);
+  g.add(cyl(0.014, 0.46, STEEL, 0, 0.026, -0.52));
+  g.add(cyl(0.022, 0.06, 0x00e676, 0, 0.026, -0.78, 0.15, 0.2));
+  const mag = box(0.036, 0.12, 0.06, 0x123028, 0, -0.1, 0.0, 0.2, 0.5);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.046, 0.09, 0.05, POLYMER, 0, -0.07, 0.1, 0.08, 0.72));
+  g.add(ironSight(-0.14, -0.74, 0.09));
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.026, -0.86);
+  g.add(flash);
+  return g;
+}
+
 function buildPistol(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'pistol';
@@ -254,6 +276,114 @@ function buildDeagle(): THREE.Group {
   g.add(flash);
   g.rotation.set(0.05, 0.08, 0.02);
   g.scale.setScalar(1.22);
+  return g;
+}
+
+function buildNeedle(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'needle';
+  g.add(box(0.042, 0.046, 0.26, 0x163028, 0, 0.012, -0.02, 0.55, 0.34));
+  g.add(box(0.034, 0.018, 0.16, 0x00e676, 0, 0.04, -0.04, 0.2, 0.3));
+  g.add(cyl(0.007, 0.28, 0xb8ffd4, 0, 0.02, -0.34, 0.4, 0.22));
+  g.add(cyl(0.012, 0.03, 0x00e676, 0, 0.02, -0.49, 0.15, 0.2));
+  const mag = box(0.024, 0.2, 0.04, 0x0d1c18, 0, -0.13, -0.01, 0.2, 0.5);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.03, 0.07, 0.034, POLYMER, 0, -0.05, 0.07, 0.08, 0.74));
+  g.add(ironSight(-0.1, -0.46, 0.066));
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.02, -0.52);
+  flash.scale.setScalar(0.55);
+  g.add(flash);
+  return g;
+}
+
+function buildScatter(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'scatter';
+  g.add(box(0.07, 0.07, 0.28, 0x3a2418, 0, 0.01, -0.02, 0.45, 0.42));
+  g.add(box(0.078, 0.03, 0.18, 0xff8a4a, 0, 0.05, -0.04, 0.25, 0.4));
+  g.add(cyl(0.02, 0.34, STEEL, 0, 0.022, -0.38, 0.7, 0.3));
+  g.add(cyl(0.026, 0.05, 0xff8a4a, 0, 0.022, -0.56, 0.3, 0.28));
+  const mag = box(0.05, 0.08, 0.1, 0x2a1c14, 0, -0.08, 0.0, 0.2, 0.55);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.05, 0.09, 0.16, WOOD, 0, -0.01, 0.18, 0.08, 0.68));
+  g.add(box(0.04, 0.08, 0.04, POLYMER, 0, -0.06, 0.08, 0.08, 0.74));
+  const bolt = box(0.02, 0.02, 0.08, STEEL, 0.04, 0.02, 0.0, 0.85, 0.22);
+  bolt.name = 'bolt';
+  g.add(bolt);
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.022, -0.62);
+  flash.scale.setScalar(1.25);
+  g.add(flash);
+  return g;
+}
+
+function buildBurst(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'burst';
+  g.add(box(0.06, 0.066, 0.32, 0x3a3420, 0, 0.01, -0.04, 0.6, 0.36));
+  g.add(box(0.05, 0.024, 0.2, 0xe0b15a, 0, 0.048, -0.05, 0.35, 0.32));
+  g.add(rail(-0.16, 0.04, 0.066));
+  g.add(cyl(0.011, 0.3, STEEL, 0, 0.024, -0.52));
+  g.add(cyl(0.018, 0.04, 0xe0b15a, 0, 0.024, -0.7, 0.3, 0.28));
+  const mag = box(0.036, 0.15, 0.06, 0x2a2618, 0, -0.11, -0.01, 0.2, 0.55);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.046, 0.05, 0.15, POLYMER, 0, -0.006, 0.17, 0.1, 0.7));
+  g.add(box(0.038, 0.08, 0.04, POLYMER, 0, -0.06, 0.07, 0.08, 0.74));
+  const bolt = box(0.016, 0.016, 0.06, STEEL, 0.036, 0.028, -0.02, 0.88, 0.22);
+  bolt.name = 'bolt';
+  g.add(bolt);
+  g.add(ironSight(-0.14, -0.66, 0.082));
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.024, -0.76);
+  g.add(flash);
+  return g;
+}
+
+function buildArc(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'arc';
+  g.add(box(0.058, 0.064, 0.34, 0x22182e, 0, 0.012, -0.03, 0.55, 0.34));
+  g.add(box(0.046, 0.026, 0.22, 0x7a4dff, 0, 0.05, -0.04, 0.2, 0.28));
+  const coil = cyl(0.03, 0.1, 0xb388ff, 0, 0.03, -0.2, 0.15, 0.22);
+  coil.name = 'coil';
+  g.add(coil);
+  g.add(cyl(0.012, 0.36, 0xd7c4ff, 0, 0.024, -0.48, 0.35, 0.24));
+  g.add(cyl(0.02, 0.05, 0x7a4dff, 0, 0.024, -0.68, 0.15, 0.2));
+  const mag = box(0.034, 0.13, 0.056, 0x1a1224, 0, -0.1, 0.0, 0.2, 0.5);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.04, 0.085, 0.042, POLYMER, 0, -0.064, 0.08, 0.08, 0.74));
+  g.add(ironSight(-0.12, -0.64, 0.086));
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.024, -0.74);
+  g.add(flash);
+  return g;
+}
+
+function buildSwan(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'swan';
+  g.add(box(0.07, 0.078, 0.4, 0x14080c, 0, 0.012, -0.02, 0.7, 0.3));
+  g.add(box(0.056, 0.03, 0.26, 0xff3b4a, 0, 0.054, -0.04, 0.25, 0.3));
+  g.add(cyl(0.016, 0.5, STEEL, 0, 0.026, -0.54));
+  g.add(cyl(0.024, 0.07, 0xff3b4a, 0, 0.026, -0.82, 0.2, 0.22));
+  const mag = box(0.04, 0.12, 0.07, 0x2a1014, 0, -0.1, 0.02, 0.2, 0.5);
+  mag.name = 'mag';
+  g.add(mag);
+  g.add(box(0.048, 0.09, 0.05, POLYMER, 0, -0.07, 0.12, 0.08, 0.72));
+  g.add(box(0.05, 0.05, 0.16, 0x1a0c10, 0, -0.004, 0.2, 0.2, 0.6));
+  const bolt = box(0.018, 0.018, 0.08, STEEL, 0.04, 0.03, -0.02, 0.88, 0.22);
+  bolt.name = 'bolt';
+  g.add(bolt);
+  g.add(ironSight(-0.14, -0.78, 0.092));
+  const flash = muzzleFlash();
+  flash.position.set(0, 0.026, -0.9);
+  flash.scale.setScalar(1.2);
+  g.add(flash);
   return g;
 }
 
@@ -350,6 +480,15 @@ export class Viewmodel {
       m4: buildM4(),
       pistol: buildPistol(),
       deagle: buildDeagle(),
+      rail: buildRail(),
+      g18: buildPistol(),
+      mpx: buildSmg(),
+      vulcan: buildM4(),
+      needle: buildNeedle(),
+      scatter: buildScatter(),
+      burst: buildBurst(),
+      arc: buildArc(),
+      swan: buildSwan(),
       knife: buildKatana(),
     };
     this.armL = buildArm('left');
@@ -574,7 +713,7 @@ export class Viewmodel {
   }
 
   private poseArms(id: WeaponId): void {
-    const pistol = id === 'pistol' || id === 'deagle';
+    const pistol = id === 'pistol' || id === 'deagle' || id === 'g18';
     if (id === 'knife') {
       this.armR.position.set(0.0, -0.028, 0.09);
       this.armR.rotation.set(0.08, 0.1, -0.05);
@@ -594,7 +733,7 @@ export class Viewmodel {
     this.armR.position.set(0.012, -0.07, 0.066);
     this.armR.rotation.set(0.04, 0.04, -0.08);
     this.armR.visible = true;
-    this.armL.position.set(-0.07, 0.012, id === 'smg' ? -0.2 : -0.26);
+    this.armL.position.set(-0.07, 0.012, id === 'smg' || id === 'mpx' || id === 'needle' ? -0.2 : -0.26);
     this.armL.rotation.set(0.08, 0.15, 1.05);
     this.armL.visible = this.ads < 0.65;
   }

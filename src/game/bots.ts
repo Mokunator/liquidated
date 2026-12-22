@@ -10,9 +10,9 @@ import {
 import { applyDamage as applyCombatDamage } from './combat.ts';
 import { canAfford, weaponPrice } from './economy.ts';
 import { depenetrate, losClear, moveActor, probeGround, separateCircles } from './collision.ts';
-import { findPath, nearestWaypoint, teamSpawns } from './map.ts';
+import { ENEMY_SPAWNS, findPath, nearestWaypoint, teamSpawns } from './map.ts';
 import { angDelta, approachAngle, hypot2, rand, randRange } from './math.ts';
-import type { Brush, TeamId, Vec3, Waypoint, WeaponId } from './types.ts';
+import type { Brush, EnemyKind, TeamId, Vec3, Waypoint, WeaponId } from './types.ts';
 import { WEAPONS } from './weapons.ts';
 
 export type BotState = 'patrol' | 'hunt' | 'engage' | 'hold' | 'peek' | 'dead';
@@ -37,6 +37,8 @@ const CRIMSON_GOALS: number[][] = [
   [11, 10, 9, 8, 7],
   [16, 15, 14, 13, 12],
 ];
+
+const DEMO_GOALS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 export class Bot {
   id: number;
@@ -98,6 +100,11 @@ export class Bot {
   spawnProtect = 0;
   targetId = -1;
   targetKind: 'player' | 'bot' = 'bot';
+  demo = false;
+  kind: EnemyKind = 'bruiser';
+  maxHealth = MAX_HEALTH;
+  telegraph = 0;
+  aoe = 0;
 
   constructor(id: number) {
     this.id = id;
@@ -108,8 +115,54 @@ export class Bot {
     this.lane = id % 2;
   }
 
+  setKind(kind: EnemyKind, wave = 1): void {
+    this.kind = kind;
+    this.team = 'crimson';
+    this.demo = true;
+    this.spawnIndex = this.id % ENEMY_SPAWNS.length;
+    this.lane = this.id % 2;
+    const hp = wave <= 1 ? 75 : wave === 2 ? 85 : 100;
+    if (kind === 'scalper') {
+      this.name = 'SCALPER';
+      this.maxHealth = hp;
+      this.height = 58;
+      this.skill = 0.34;
+      this.weapon = 'pistol';
+    } else if (kind === 'bruiser') {
+      this.name = 'BRUISER';
+      this.maxHealth = hp + 15;
+      this.height = 84;
+      this.skill = 0.42;
+      this.weapon = 'rifle';
+    } else if (kind === 'sniper') {
+      this.name = 'SHORTER';
+      this.maxHealth = hp;
+      this.height = 78;
+      this.skill = 0.55;
+      this.weapon = 'rail';
+    } else {
+      this.name = 'MARKET MAKER';
+      this.maxHealth = 280;
+      this.height = 110;
+      this.skill = 0.48;
+      this.weapon = 'm4';
+    }
+  }
+
+  setDemo(on: boolean): void {
+    this.demo = on;
+    if (on) this.setKind(this.kind);
+    else {
+      this.team = this.id < 3 ? 'emerald' : 'crimson';
+      this.name = this.team === 'emerald' ? `EM-${(this.id % 3) + 1}` : `CR-${(this.id % 3) + 1}`;
+      this.spawnIndex = this.id % 3;
+      this.lane = this.id % 2;
+      this.skill = 0.38 + (this.id % 3) * 0.08;
+    }
+  }
+
   spawn(brushes: readonly Brush[]): void {
-    const spots = teamSpawns(this.team);
+    const spots = this.demo ? ENEMY_SPAWNS : teamSpawns(this.team);
     const s = spots[this.spawnIndex]!;
     this.pos.x = s.x + randRange(-12, 12);
     this.pos.y = s.y;
@@ -120,8 +173,10 @@ export class Bot {
     this.vel.x = 0;
     this.vel.y = 0;
     this.vel.z = 0;
-    this.health = MAX_HEALTH;
-    this.armor = 0;
+    this.health = this.maxHealth;
+    this.armor = this.kind === 'bruiser' || this.kind === 'maker' ? 40 : 0;
+    this.telegraph = 0;
+    this.aoe = 0;
     this.alive = true;
     this.isDead = false;
     this.diedThisRound = false;
@@ -136,7 +191,7 @@ export class Bot {
     this.path.length = 0;
     this.respawn = 0;
     this.seeEnemy = false;
-    this.react = 0.22 + (this.id % 3) * 0.04;
+    this.react = 0.45;
     this.holdTimer = 0;
     this.peekTimer = 0;
     this.lastHit = 0;
@@ -160,15 +215,15 @@ export class Bot {
 
   resetForRound(died: boolean): void {
     this.diedThisRound = died;
-    if (died) {
+    if (died && !this.demo) {
       this.primary = null;
       this.secondary = 'pistol';
       this.weapon = 'pistol';
-    } else {
+    } else if (!this.demo) {
       this.weapon = this.primary ?? this.secondary;
     }
-    this.health = MAX_HEALTH;
-    this.armor = 0;
+    this.health = this.maxHealth;
+    this.armor = this.kind === 'bruiser' || this.kind === 'maker' ? 40 : 0;
     this.alive = true;
     this.isDead = false;
     this.droppedWeapon = null;
@@ -292,7 +347,7 @@ export class Bot {
       this.targetId = target.id;
       this.targetKind = target.kind;
     } else if (this.hasLastKnown) {
-      this.react = 0.22 + rand() * 0.16;
+      this.react = 0.45;
       this.state = this.peekTimer > 0 ? 'peek' : 'hunt';
     } else if (this.holdTimer > 0) {
       this.state = 'hold';
@@ -307,7 +362,7 @@ export class Bot {
 
     let wishx = 0;
     let wishz = 0;
-    const speed = this.weapon === 'pistol' ? 200 : 182;
+    const speed = this.kind === 'scalper' ? 260 : this.kind === 'maker' ? 120 : this.weapon === 'pistol' ? 200 : 182;
     const spdNow = hypot2(this.vel.x, this.vel.z);
     const aim = target ?? (this.hasLastKnown ? { x: this.lastKnownX, y: 0, z: this.lastKnownZ, eye: STAND_EYE } : null);
 
@@ -468,8 +523,17 @@ export class Bot {
     }
     if (this.cooldown > 0) return null;
     if (this.burstWait > 0) return null;
+    if (this.kind === 'sniper') {
+      if (this.cooldown > 0) return null;
+      if (this.telegraph <= 0) {
+        this.telegraph = 0.8;
+        return null;
+      }
+      this.telegraph -= 0.016;
+      if (this.telegraph > 0) return null;
+    }
     if (this.burstLeft <= 0) {
-      this.burstLeft = this.weapon === 'pistol' ? 1 : 3 + ((rand() * 3) | 0);
+      this.burstLeft = this.kind === 'bruiser' ? 4 : this.weapon === 'pistol' || this.kind === 'sniper' ? 1 : 3 + ((rand() * 3) | 0);
       this.burstWait = 0;
     }
 
@@ -487,7 +551,7 @@ export class Bot {
     const yawErr = Math.abs(angDelta(this.yaw, Math.atan2(-(tx - ox), -(tz - oz))));
     if (yawErr > 0.18) return null;
 
-    const spread = (0.036 + dist * 0.00004) * (1.4 - this.skill);
+    const spread = 4 * (Math.PI / 180);
     dx += (rand() * 2 - 1) * spread;
     dy += (rand() * 2 - 1) * spread * 0.7;
     dz += (rand() * 2 - 1) * spread;
@@ -498,9 +562,9 @@ export class Bot {
 
     this.mag -= 1;
     this.burstLeft -= 1;
-    this.cooldown = def.fireInterval;
+    this.cooldown = this.kind === 'sniper' ? 2.5 : this.kind === 'maker' ? 0.16 : def.fireInterval;
     this.spawnProtect = 0;
-    if (this.burstLeft <= 0) this.burstWait = 0.24 + rand() * 0.3;
+    if (this.burstLeft <= 0) this.burstWait = this.kind === 'sniper' ? 2.5 : 0.24 + rand() * 0.3;
     if (this.mag <= 0) this.reload = def.reloadTime;
 
     return { fired: true, originX: ox, originY: oy, originZ: oz, dirX: dx, dirY: dy, dirZ: dz };
@@ -522,7 +586,9 @@ export class Bot {
     } else if (this.state === 'peek') {
       return;
     } else {
-      const goals = (this.team === 'emerald' ? EMERALD_GOALS : CRIMSON_GOALS)[this.lane]!;
+      const goals = this.demo
+        ? DEMO_GOALS
+        : (this.team === 'emerald' ? EMERALD_GOALS : CRIMSON_GOALS)[this.lane]!;
       goal = goals[(rand() * goals.length) | 0]!;
       const nearSpawn = this.team === 'emerald' ? this.pos.z < -400 : this.pos.z > 400;
       if (!nearSpawn && rand() < 0.22) {

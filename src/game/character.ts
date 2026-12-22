@@ -107,7 +107,7 @@ function box(
 }
 
 function holdKind(weapon: WeaponId): 'rifle' | 'pistol' {
-  return weapon === 'pistol' || weapon === 'deagle' ? 'pistol' : 'rifle';
+  return weapon === 'pistol' || weapon === 'deagle' || weapon === 'g18' ? 'pistol' : 'rifle';
 }
 
 function buildHeldWeapon(weapon: WeaponId, gun: THREE.Group, weaponGuard: THREE.Object3D): void {
@@ -120,7 +120,7 @@ function buildHeldWeapon(weapon: WeaponId, gun: THREE.Group, weaponGuard: THREE.
     weaponGuard.position.set(0, 0.0, 0.24);
     return;
   }
-  if (weapon === 'smg') {
+  if (weapon === 'smg' || weapon === 'needle' || weapon === 'mpx') {
     gun.add(box(0.038, 0.046, 0.1, 0x2a2e32, 0, 0.01, -0.05));
     gun.add(box(0.044, 0.058, 0.28, 0x24282c, 0, 0.018, 0.1));
     gun.add(box(0.034, 0.16, 0.048, 0x2a2e32, 0, -0.07, 0.0));
@@ -190,8 +190,8 @@ export function createCharacter(
     hips.add(leg);
     return { leg, knee };
   };
-  const left = makeLeg(-0.09);
-  const right = makeLeg(0.09);
+  const left = makeLeg(-0.125);
+  const right = makeLeg(0.125);
 
   const torso = new THREE.Group();
   torso.position.y = 0;
@@ -426,8 +426,8 @@ export function animateCharacter(
   rig.legR.rotation.x = -swing - strafeAmt * 0.12;
   rig.kneeL.rotation.x = moving ? Math.max(0, -swing) * 0.7 : 0;
   rig.kneeR.rotation.x = moving ? Math.max(0, swing) * 0.7 : 0;
-  rig.legL.rotation.z = moving ? 0.04 + strafeAmt * 0.08 : 0.02;
-  rig.legR.rotation.z = moving ? -0.04 + strafeAmt * 0.08 : -0.02;
+  rig.legL.rotation.z = moving ? -0.05 + strafeAmt * 0.08 : -0.04;
+  rig.legR.rotation.z = moving ? 0.05 + strafeAmt * 0.08 : 0.04;
   rig.hips.position.y = HIP_Y + bob + breath - crouchAmt * 0.26 - rig.land * 0.1;
   rig.hips.rotation.z = -strafeAmt * 0.08;
   rig.torso.rotation.y = moving ? Math.sin(rig.cycle) * 0.07 : Math.sin(rig.cycle) * 0.02;
@@ -483,8 +483,8 @@ export function animateLobbyIdle(rig: CharacterRig, dt: number): void {
   rig.head.rotation.y = scan;
   rig.head.rotation.x = Math.sin(rig.cycle * 0.5) * 0.05;
   rig.head.rotation.z = -shift * 0.3;
-  rig.legL.rotation.z = 0.03 + shift * 0.4;
-  rig.legR.rotation.z = -0.03 + shift * 0.4;
+  rig.legL.rotation.z = -0.055 + shift * 0.12;
+  rig.legR.rotation.z = 0.055 + shift * 0.12;
   rig.kneeL.rotation.x = 0.04 + Math.max(0, shift) * 0.2;
   rig.kneeR.rotation.x = 0.04 + Math.max(0, -shift) * 0.2;
   holdWeapon(

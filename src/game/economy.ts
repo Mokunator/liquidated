@@ -10,7 +10,7 @@ import {
 import type { WeaponId } from './types.ts';
 import { WEAPONS } from './weapons.ts';
 
-export const BUY_IDS: WeaponId[] = ['pistol', 'deagle', 'smg', 'rifle', 'm4'];
+export const BUY_IDS: WeaponId[] = ['pistol', 'g18', 'deagle', 'smg', 'mpx', 'rifle', 'm4', 'vulcan', 'rail', 'needle', 'scatter', 'burst', 'arc', 'swan'];
 
 export function startCash(): number {
   return START_CASH;

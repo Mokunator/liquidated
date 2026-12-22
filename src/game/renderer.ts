@@ -8,7 +8,7 @@ import {
   markLanding,
   type CharacterRig,
 } from './character.ts';
-import type { Brush, BrushKind, WeaponId } from './types.ts';
+import type { Brush, BrushKind, EnemyKind, WeaponId } from './types.ts';
 import type { Cosmetics } from '../net/protocol.ts';
 import { MAP_HALF } from './constants.ts';
 import { isTouchDevice, mobilePixelRatio } from './mobile.ts';
@@ -45,20 +45,20 @@ function canvasTex(
 
 function makeGroundTexture(): THREE.CanvasTexture {
   return canvasTex((ctx, size) => {
-    ctx.fillStyle = '#6f695e';
+    ctx.fillStyle = '#c2a36a';
     ctx.fillRect(0, 0, size, size);
-    const tile = 64;
+    const tile = 48;
     for (let y = 0; y < size; y += tile) {
       for (let x = 0; x < size; x += tile) {
         const n = hash(x / tile, y / tile);
-        ctx.fillStyle = n > 0.55 ? '#746e63' : n > 0.3 ? '#6b655b' : '#676156';
-        ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+        ctx.fillStyle = n > 0.55 ? '#d0b27a' : n > 0.3 ? '#c4a46c' : '#b8945c';
+        ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
       }
     }
-    ctx.fillStyle = 'rgba(48,44,38,0.12)';
+    ctx.fillStyle = 'rgba(92,68,36,0.18)';
     for (let p = 0; p < size; p += tile) {
-      ctx.fillRect(p, 0, 1, size);
-      ctx.fillRect(0, p, size, 1);
+      ctx.fillRect(p, 0, 2, size);
+      ctx.fillRect(0, p, size, 2);
     }
   }, false, 2048, true);
 }
@@ -131,19 +131,19 @@ vec3 blendLane(vec3 base, vec3 laneSrgb, float cover) {
 
 function makeWallTexture(): THREE.CanvasTexture {
   return canvasTex((ctx, size) => {
-    ctx.fillStyle = '#b08962';
+    ctx.fillStyle = '#d2b07a';
     ctx.fillRect(0, 0, size, size);
-    const bh = 32;
-    const bw = 64;
+    const bh = 28;
+    const bw = 56;
     for (let y = 0; y < size; y += bh) {
       const offset = ((y / bh) | 0) % 2 === 0 ? 0 : bw / 2;
       for (let x = -bw; x < size + bw; x += bw) {
         const n = hash(x, y);
-        ctx.fillStyle = n > 0.5 ? '#c0976c' : '#a67c56';
+        ctx.fillStyle = n > 0.5 ? '#e0c08a' : '#c9a56e';
         ctx.fillRect(x + offset + 1, y + 1, bw - 2, bh - 2);
       }
     }
-    ctx.fillStyle = 'rgba(70,48,32,0.28)';
+    ctx.fillStyle = 'rgba(110,78,40,0.22)';
     for (let y = 0; y < size; y += bh) ctx.fillRect(0, y, size, 2);
   });
 }
@@ -251,7 +251,7 @@ function brushGeometry(b: Brush): THREE.BufferGeometry {
   return g;
 }
 
-const GROUND_DECAL_Y = 0.08;
+const GROUND_DECAL_Y = 0.015;
 
 function groundDecalMaterial(color: number, opacity: number): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
@@ -279,6 +279,8 @@ export class Renderer {
   extractZone: THREE.Mesh | null = null;
   sun: THREE.DirectionalLight;
   private dustPhase = 0;
+  private mapRoot = new THREE.Group();
+  private demoMap = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -299,17 +301,17 @@ export class Renderer {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     this.renderer.toneMapping = touch ? THREE.LinearToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.camera = new THREE.PerspectiveCamera(90, window.innerWidth / window.innerHeight, 2, 4200);
-    this.scene.background = new THREE.Color(0x8ea0ae);
-    this.scene.fog = new THREE.Fog(0x8ea0ae, 720, 1800);
+    this.scene.background = new THREE.Color(0x87ceeb);
+    this.scene.fog = new THREE.Fog(0xd7ebf7, 1400, 3400);
 
-    const ambient = new THREE.AmbientLight(0xd8cfc0, 0.58);
+    const ambient = new THREE.AmbientLight(0xfff1d2, 0.38);
     this.scene.add(ambient);
-    const hemi = new THREE.HemisphereLight(0xf0e2c8, 0x6a6256, 1.18);
+    const hemi = new THREE.HemisphereLight(0x87ceeb, 0x8b7355, 1.12);
     this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.55);
+    this.sun = new THREE.DirectionalLight(0xfff4dc, 2.35);
     this.sun.position.set(480, 920, -240);
     this.sun.castShadow = !isTouchDevice();
     const shadowRes = isTouchDevice() ? 512 : 2048;
@@ -325,6 +327,7 @@ export class Renderer {
     this.sun.shadow.intensity = 0.46;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    this.scene.add(this.mapRoot);
     const fill = new THREE.DirectionalLight(0xb9c7d6, 0.38);
     fill.position.set(-500, 400, 300);
     this.scene.add(fill);
@@ -340,6 +343,12 @@ export class Renderer {
   syncPlayerShadow(x: number, y: number, z: number, visible: boolean): void {
     this.playerShadow.visible = visible;
     this.playerShadow.position.set(x, y + GROUND_DECAL_Y, z);
+  }
+
+  rebuildMap(brushes: readonly Brush[], demo = false): void {
+    this.clearMap();
+    this.demoMap = demo;
+    this.buildMap(brushes);
   }
 
   buildMap(brushes: readonly Brush[]): void {
@@ -376,7 +385,7 @@ export class Renderer {
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = kind !== 'floor';
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.mapRoot.add(mesh);
     }
 
     const ground = new THREE.Mesh(
@@ -386,17 +395,34 @@ export class Renderer {
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.4;
     ground.receiveShadow = false;
-    this.scene.add(ground);
+    this.mapRoot.add(ground);
 
     const emeraldPad = makeSiteLabel('E', '#00e676');
-    emeraldPad.position.set(0, GROUND_DECAL_Y, -500);
+    emeraldPad.position.set(0, GROUND_DECAL_Y, this.demoMap ? -460 : -500);
     const crimsonPad = makeSiteLabel('C', '#ff3b4a');
-    crimsonPad.position.set(0, GROUND_DECAL_Y, 500);
-    this.scene.add(emeraldPad, crimsonPad);
+    crimsonPad.position.set(0, GROUND_DECAL_Y, this.demoMap ? 460 : 500);
+    this.mapRoot.add(emeraldPad, crimsonPad);
     this.extractZone = makeExtractZone();
     this.extractZone.visible = false;
-    this.scene.add(this.extractZone);
+    this.mapRoot.add(this.extractZone);
     this.buildDressing(brushes);
+  }
+
+  private clearMap(): void {
+    this.crateShadows = [];
+    this.dust = null;
+    this.extractZone = null;
+    while (this.mapRoot.children.length > 0) {
+      const child = this.mapRoot.children[0]!;
+      this.mapRoot.remove(child);
+      child.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const mat = mesh.material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else if (mat) mat.dispose();
+      });
+    }
   }
 
   setExtractVisible(v: boolean): void {
@@ -424,9 +450,62 @@ export class Renderer {
       mesh.position.set(x, y, z);
       mesh.castShadow = shadow;
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.mapRoot.add(mesh);
       return mesh;
     };
+
+    if (this.demoMap) {
+      this.demoMap = false;
+    }
+
+    {
+      const skyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(2400, 20, 12),
+        new THREE.MeshBasicMaterial({ color: 0x87ceeb, side: THREE.BackSide, fog: false }),
+      );
+      this.mapRoot.add(skyDome);
+      const cloudMat = new THREE.MeshBasicMaterial({ color: 0xf4f7fb, transparent: true, opacity: 0.55, depthWrite: false });
+      for (let i = 0; i < 7; i++) {
+        const cloud = new THREE.Mesh(new THREE.SphereGeometry(70 + (i % 3) * 18, 8, 6), cloudMat);
+        cloud.position.set(-700 + i * 220, 420 + (i % 2) * 40, -200 + (i % 3) * 180);
+        cloud.scale.set(1.8, 0.35, 1.1);
+        this.mapRoot.add(cloud);
+      }
+      const terrace = new THREE.MeshLambertMaterial({ color: 0xd8b888 });
+      const skyline: Array<[number, number, number, number]> = [
+        [-560, 160, 90, 140],
+        [-300, 210, 80, 150],
+        [-40, 150, 100, 160],
+        [230, 190, 86, 150],
+        [500, 170, 92, 140],
+      ];
+      for (const [x, h, w, d] of skyline) {
+        addBox(w, h, d, terrace, x, h * 0.5, MAP_HALF + 240, false);
+        addBox(w * 0.82, h * 0.72, d * 0.82, terrace, x + 28, h * 0.36, -MAP_HALF - 250, false);
+      }
+      const towerMat = new THREE.MeshLambertMaterial({ color: 0x8a8174 });
+      addBox(10, 220, 10, towerMat, -620, 110, MAP_HALF + 180, false);
+      addBox(10, 200, 10, towerMat, 640, 100, -MAP_HALF - 190, false);
+      const palmTrunk = new THREE.MeshLambertMaterial({ color: 0x8a6234 });
+      const palmLeaf = new THREE.MeshLambertMaterial({ color: 0x3f7a3a });
+      const palms: Array<[number, number]> = [
+        [-700, 520],
+        [710, 480],
+        [-680, -540],
+        [690, -500],
+      ];
+      for (const [x, z] of palms) {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 90, 6), palmTrunk);
+        trunk.position.set(x, 45, z);
+        this.mapRoot.add(trunk);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(34, 28, 6), palmLeaf);
+        crown.position.set(x, 100, z);
+        this.mapRoot.add(crown);
+      }
+      this.mapRoot.add(makeGlowSign('A SITE ->', '#c45a28', 300, 92, -40, Math.PI / 2));
+      this.mapRoot.add(makeGlowSign('B SITE ->', '#2f6f9a', -300, 92, -40, -Math.PI / 2));
+      this.mapRoot.add(makeGlowSign('MID', '#8a5a28', 0, 120, -150, 0));
+    }
 
     addBox(220, 8, 8, trimMat, 0, 3.2, -612, false);
     addBox(220, 8, 8, trimMat, 0, 3.2, 612, false);
@@ -463,18 +542,6 @@ export class Renderer {
     addBox(14, 16, 1280, trimMat, -632, 204, 0, false);
     addBox(14, 16, 1280, trimMat, 632, 204, 0, false);
 
-    const skyMat = new THREE.MeshLambertMaterial({ color: 0x4a5560 });
-    const skyline: Array<[number, number, number, number]> = [
-      [-420, 140, 70, 160],
-      [-220, 180, 60, 140],
-      [-40, 120, 80, 180],
-      [160, 160, 66, 150],
-      [360, 130, 74, 170],
-    ];
-    for (const [x, h, w, d] of skyline) {
-      addBox(w, h, d, skyMat, x, h * 0.5, MAP_HALF + 180, false);
-      addBox(w * 0.8, h * 0.7, d * 0.8, skyMat, x + 30, h * 0.35, -MAP_HALF - 190, false);
-    }
 
     const drumGeo = new THREE.CylinderGeometry(11, 11, 28, 10);
     const drums: Array<[number, number, number]> = [
@@ -490,18 +557,15 @@ export class Renderer {
       drum.position.set(x, y, z);
       drum.castShadow = true;
       drum.receiveShadow = true;
-      this.scene.add(drum);
+      this.mapRoot.add(drum);
     }
     addBox(54, 14, 18, bagMat, -70, 7, -250);
     addBox(54, 14, 18, bagMat, 70, 7, 250);
     addBox(18, 14, 48, bagMat, -340, 7, 20);
     addBox(18, 14, 48, bagMat, 340, 7, -20);
 
-    this.scene.add(makeGlowSign('EMERALD', '#00e676', 0, 78, -430, 0));
-    this.scene.add(makeGlowSign('CRIMSON', '#ff3b4a', 0, 78, 430, Math.PI));
-    this.scene.add(makeGlowSign('MID', '#00e676', 0, 96, -168, 0));
-    this.scene.add(makeGlowSign('← ALLEY', '#00e676', -180, 70, -360, 0));
-    this.scene.add(makeGlowSign('LONG →', '#8ab4c0', 180, 70, -360, 0));
+    this.mapRoot.add(makeGlowSign('← B ALLEY', '#2f6f9a', -180, 70, -360, 0));
+    this.mapRoot.add(makeGlowSign('A TERRACE →', '#c45a28', 180, 70, -360, 0));
 
     const shadowGeo = new THREE.CircleGeometry(1, 12);
     for (const b of brushes) {
@@ -513,7 +577,7 @@ export class Renderer {
       shadow.scale.set(sx, sz, 1);
       shadow.position.set((b.minx + b.maxx) * 0.5, b.miny + GROUND_DECAL_Y, (b.minz + b.maxz) * 0.5);
       shadow.renderOrder = 1;
-      this.scene.add(shadow);
+      this.mapRoot.add(shadow);
       this.crateShadows.push(shadow);
     }
 
@@ -529,14 +593,14 @@ export class Renderer {
     this.dust = new THREE.Points(
       dustGeo,
       new THREE.PointsMaterial({
-        color: 0xf0e2c0,
-        size: 2.2,
+        color: 0xfff1c8,
+        size: 2.4,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.42,
         depthWrite: false,
       }),
     );
-    this.scene.add(this.dust);
+    this.mapRoot.add(this.dust);
   }
 
   updateAtmosphere(dt: number, px: number, pz: number): void {
@@ -608,6 +672,33 @@ export class Renderer {
       shadow.position.set(x, y + GROUND_DECAL_Y, z);
       this.updateHitFlash(rig, dt);
     }
+  }
+
+  setEnemyLook(id: number, kind: EnemyKind): void {
+    const current = this.botRigs[id];
+    if (!current) return;
+    const scale =
+      kind === 'scalper' ? CHARACTER_WORLD_SCALE * 0.78 : kind === 'bruiser' ? CHARACTER_WORLD_SCALE * 1.12 : kind === 'maker' ? CHARACTER_WORLD_SCALE * 1.45 : CHARACTER_WORLD_SCALE;
+    const cosmetics: Cosmetics =
+      kind === 'sniper'
+        ? { visor: 'crimson', armor: 'obsidian', headgear: 'hood' }
+        : kind === 'bruiser'
+          ? { visor: 'gold', armor: 'carbon', headgear: 'helmet' }
+          : kind === 'maker'
+            ? { visor: 'gold', armor: 'obsidian', headgear: 'cyber' }
+            : { visor: 'crimson', armor: 'carbon', headgear: 'cyber' };
+    const key = `enemy:${kind}`;
+    if (current.root.userData.lookKey === key) {
+      current.root.scale.setScalar(scale);
+      return;
+    }
+    this.scene.remove(current.root);
+    const rig = createCharacter(1, kind === 'scalper' ? 'knife' : kind === 'sniper' ? 'rail' : 'rifle', undefined, cosmetics);
+    rig.root.scale.setScalar(scale);
+    rig.root.userData.lookKey = key;
+    this.scene.add(rig.root);
+    this.botMeshes[id] = rig.root;
+    this.botRigs[id] = rig;
   }
 
   setFighterLook(id: number, teamEmerald: boolean, cosmetics: Cosmetics, weapon: WeaponId = 'rifle'): void {

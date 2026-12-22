@@ -1,6 +1,7 @@
 import type { Bot } from './bots.ts';
 import type { Player } from './player.ts';
-import type { DamagePopup, KillEvent } from './types.ts';
+import type { DamagePopup, EnemyKind, KillEvent } from './types.ts';
+import { killCallout } from './gauntlet.ts';
 import * as THREE from 'three';
 
 function el<T extends HTMLElement>(id: string): T {
@@ -46,6 +47,7 @@ export class Hud {
   private reloadBar = el<HTMLElement>('reload-bar');
   private killBanner = el<HTMLDivElement>('kill-banner');
   private killStack = el<HTMLDivElement>('kill-stack');
+  private killTag = el<HTMLDivElement>('kill-tag');
   private killName = el<HTMLDivElement>('kill-name');
   private killHead = el<HTMLDivElement>('kill-head');
   private crosshair = el<HTMLDivElement>('crosshair');
@@ -54,16 +56,12 @@ export class Hud {
   private roundTimer = el<HTMLSpanElement>('round-timer');
   private phaseBanner = el<HTMLDivElement>('alive-line');
   private roundBanner = el<HTMLDivElement>('round-banner');
-  private buyMenu = el<HTMLDivElement>('buy-menu');
-  private shopList = el<HTMLDivElement>('shop-list');
-  private shopCash = el<HTMLDivElement>('shop-cash');
   private matchEnd = el<HTMLDivElement>('match-end');
   private matchTitle = el<HTMLDivElement>('match-title');
   private matchScore = el<HTMLParagraphElement>('match-score');
   private matchStats = el<HTMLDivElement>('match-stats');
   private scope = el<HTMLDivElement>('scope');
   private extractHint = el<HTMLDivElement>('extract-hint');
-  private buyBtn = el<HTMLButtonElement>('buy-btn');
   private specHud = el<HTMLDivElement>('spec-hud');
   private specName = el<HTMLDivElement>('spec-name');
   private specCam = el<HTMLButtonElement>('spec-cam');
@@ -76,7 +74,7 @@ export class Hud {
   private hpNodes: HTMLDivElement[] = [];
   private hpFills: HTMLElement[] = [];
   private chevrons: HTMLDivElement[] = [];
-  showDebug = true;
+  showDebug = false;
   hitT = 0;
   hitKill = false;
   hitHead = false;
@@ -87,7 +85,6 @@ export class Hud {
   private lastHp = -1;
   private lastAp = -1;
   private lastMag = -1;
-  private lastRes = -1;
   private lastWeapon = '';
   private lastGap = -1;
   private shownGap = 5;
@@ -97,6 +94,9 @@ export class Hud {
   private lastScoreE = -1;
   private lastScoreC = -1;
   private lastPill = '';
+  private lastObjective = '';
+  private calloutT = 0;
+  private lastHostile = false;
   private debugTick = 0;
   private feedKey = '';
   private proj = new THREE.Vector3();
@@ -114,7 +114,7 @@ export class Hud {
       this.killfeed.appendChild(n);
       this.feedNodes.push(n);
     }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       const n = document.createElement('div');
       n.className = 'ehp hidden';
       const fill = document.createElement('i');
@@ -133,10 +133,6 @@ export class Hud {
     this.menu.classList.toggle('hidden', !v);
   }
 
-  setBuyVisible(v: boolean): void {
-    this.buyMenu.classList.toggle('hidden', !v);
-  }
-
   setMatchEnd(visible: boolean, title: string, score: string, stats = ''): void {
     this.matchEnd.classList.toggle('hidden', !visible);
     this.matchTitle.textContent = title;
@@ -150,6 +146,23 @@ export class Hud {
 
   setExtractHint(v: boolean): void {
     this.extractHint.classList.toggle('hidden', !v);
+  }
+
+  showRoundCallout(title: string, subtitle: string, hold = 2.5): void {
+    this.roundBanner.classList.remove('hidden');
+    this.roundBanner.innerHTML = `${title}<div class="callout-sub">${subtitle}</div>`;
+    this.calloutT = hold;
+  }
+
+  setObjective(text: string): void {
+    if (text !== this.lastObjective) {
+      this.lastObjective = text;
+      this.phaseBanner.textContent = text;
+    }
+  }
+
+  setLastHostile(on: boolean): void {
+    this.lastHostile = on;
   }
 
   setSpectator(visible: boolean, name: string, cam: string, canJoin: boolean): void {
@@ -179,9 +192,6 @@ export class Hud {
     }
     if (banner !== this.lastBanner) {
       this.lastBanner = banner;
-      this.phaseBanner.textContent = banner;
-      this.roundBanner.textContent = banner;
-      this.roundBanner.classList.toggle('hidden', !banner.startsWith('EMERALD WINS') && !banner.startsWith('CRIMSON WINS') && !banner.includes('DRAW') && !banner.includes('MATCH'));
     }
     const cashText = `$${Math.max(0, Math.floor(cash))}`;
     if (cashText !== this.lastCash) {
@@ -201,43 +211,25 @@ export class Hud {
     }
   }
 
-  fillShop(
-    cashLabel: string,
-    items: Array<{ id: string; label: string; price: number; owned: boolean }>,
-    onBuy: (id: string) => void,
-  ): void {
-    this.shopCash.textContent = cashLabel;
-    this.shopList.replaceChildren();
-    for (const item of items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'shop-item';
-      btn.disabled = item.owned;
-      btn.innerHTML = `<span>${item.label}</span><span>${item.owned ? 'OWNED' : `$${item.price}`}</span>`;
-      btn.addEventListener('click', () => onBuy(item.id));
-      this.shopList.appendChild(btn);
-    }
-  }
-
-  get buyButton(): HTMLButtonElement {
-    return this.buyBtn;
-  }
-
   flashHit(kill: boolean, head: boolean): void {
     this.hitT = 0.12;
     this.hitKill = kill;
     this.hitHead = head;
   }
 
-  showKill(name: string, headshot: boolean): void {
+  showKill(name: string, headshot: boolean, kind: EnemyKind | null = null): void {
     if (this.killStreakT > 0) this.killStreak += 1;
     else this.killStreak = 1;
     this.killStreakT = 3.2;
-    this.killBannerT = 2.1;
-    this.killName.textContent = `LIQUIDATED ${name}`;
+    this.killBannerT = kind === 'maker' ? 2.8 : 2.2;
+    const callout = killCallout(kind, name);
+    this.killName.textContent = callout.title;
+    this.killTag.textContent = callout.tag;
     this.killHead.classList.toggle('hidden', !headshot);
+    this.killBanner.classList.remove('kill-scalper', 'kill-bruiser', 'kill-sniper', 'kill-maker', 'kill-generic');
+    this.killBanner.classList.add(`kill-${callout.kind}`);
     this.killStack.textContent =
-      this.killStreak >= 3 ? 'TRIPLE KILL' : this.killStreak === 2 ? 'DOUBLE KILL' : '';
+      this.killStreak >= 10 ? '10x RAMPAGE' : this.killStreak >= 5 ? '5x COMBO' : this.killStreak >= 3 ? `${this.killStreak}x` : this.killStreak === 2 ? '2x' : '';
     this.killBanner.classList.remove('hidden');
   }
 
@@ -279,10 +271,8 @@ export class Hud {
       this.lastMag = st.mag;
       this.ammoMag.textContent = player.weapon === 'knife' ? '—' : String(st.mag);
     }
-    if (st.reserve !== this.lastRes) {
-      this.lastRes = st.reserve;
-      this.ammoRes.textContent = player.weapon === 'knife' ? '—' : String(st.reserve);
-    }
+    const reserveText = player.weapon === 'knife' ? '—' : '∞';
+    if (reserveText !== this.ammoRes.textContent) this.ammoRes.textContent = reserveText;
     if (this.slot1 && this.slot2 && this.slot3) {
       this.slot1.disabled = !player.primary;
       this.slot1.textContent = player.primary ? '1' : '—';
@@ -307,13 +297,21 @@ export class Hud {
       this.killBannerT = Math.max(0, this.killBannerT - dt);
       if (this.killBannerT <= 0) this.killBanner.classList.add('hidden');
     }
+    if (this.calloutT > 0) {
+      this.calloutT = Math.max(0, this.calloutT - dt);
+      if (this.calloutT <= 0) this.roundBanner.classList.add('hidden');
+    }
     this.firemode.textContent = reloading
       ? 'RELOADING'
       : player.weapon === 'knife'
         ? 'MELEE'
-        : player.def.automatic
-          ? 'AUTO'
-          : 'SEMI';
+        : (player.def.burst ?? 1) > 1
+          ? 'BURST'
+          : player.def.automatic
+            ? 'AUTO'
+            : (player.def.pellets ?? 1) > 1
+              ? 'PUMP'
+              : 'SEMI';
 
     this.respawn.classList.toggle('hidden', player.alive || spectating);
     if (!player.alive) this.respawn.textContent = 'LIQUIDATED';
@@ -382,7 +380,7 @@ export class Hud {
     let key = '';
     for (let i = 0; i < kills.length; i++) {
       const ev = kills[i]!;
-      key += `${ev.killer}|${ev.weapon}|${ev.victim}|${ev.headshot ? 1 : 0};`;
+      key += `${ev.killer}|${ev.weapon}|${ev.victim}|${ev.headshot ? 1 : 0}|${ev.callout ?? ''};`;
     }
     if (key === this.feedKey) return;
     this.feedKey = key;
@@ -394,7 +392,7 @@ export class Hud {
         continue;
       }
       node.classList.remove('hidden');
-      node.innerHTML = `<b>${ev.killer}</b> <span>${ev.weapon}${ev.headshot ? ' ✶' : ''}</span> <b>${ev.victim}</b>`;
+      node.innerHTML = `<b>${ev.killer}</b> <span>${ev.weapon}${ev.headshot ? ' ✶' : ''}</span> <b>${ev.callout ?? ev.victim}</b>`;
     }
   }
 
@@ -419,7 +417,7 @@ export class Hud {
       node.classList.remove('hidden');
       node.style.transform = `translate(${sx}px, ${sy}px)`;
       node.style.opacity = String(Math.min(1, bot.lastHit / 0.35));
-      fill.style.width = `${Math.max(0, bot.health)}%`;
+      fill.style.width = `${Math.max(0, (bot.health / Math.max(1, bot.maxHealth)) * 100)}%`;
     }
   }
 
@@ -429,17 +427,20 @@ export class Hud {
     for (let i = 0; i < this.chevrons.length; i++) {
       const node = this.chevrons[i]!;
       const bot = bots[i];
-      if (!bot || !bot.active || !bot.alive || bot.team !== 'emerald') {
+      const showLast = this.lastHostile && bot && bot.active && bot.alive && bot.team === 'crimson';
+      if (!showLast) {
         node.classList.add('hidden');
         continue;
       }
       this.proj.set(bot.pos.x, bot.pos.y + bot.height + 22, bot.pos.z).project(camera);
+      let sx = (this.proj.x * 0.5 + 0.5) * w;
+      let sy = (-this.proj.y * 0.5 + 0.5) * h;
       if (this.proj.z > 1) {
-        node.classList.add('hidden');
-        continue;
+        sx = w - sx;
+        sy = h - sy;
       }
-      const sx = (this.proj.x * 0.5 + 0.5) * w;
-      const sy = (-this.proj.y * 0.5 + 0.5) * h;
+      sx = Math.max(28, Math.min(w - 28, sx));
+      sy = Math.max(28, Math.min(h - 28, sy));
       node.classList.remove('hidden');
       node.style.left = `${sx}px`;
       node.style.top = `${sy}px`;

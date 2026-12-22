@@ -28,7 +28,9 @@ export class Player {
   punchP = 0;
   punchY = 0;
   health = MAX_HEALTH;
+  maxHealth = MAX_HEALTH;
   armor = 0;
+  damageGrace = 0;
   alive = true;
   isDead = false;
   onGround = true;
@@ -43,6 +45,15 @@ export class Player {
     m4: createWeaponState('m4'),
     pistol: createWeaponState('pistol'),
     deagle: createWeaponState('deagle'),
+    rail: createWeaponState('rail'),
+    g18: createWeaponState('g18'),
+    mpx: createWeaponState('mpx'),
+    vulcan: createWeaponState('vulcan'),
+    needle: createWeaponState('needle'),
+    scatter: createWeaponState('scatter'),
+    burst: createWeaponState('burst'),
+    arc: createWeaponState('arc'),
+    swan: createWeaponState('swan'),
     knife: createWeaponState('knife'),
   };
   owned: Record<WeaponId, boolean> = {
@@ -51,8 +62,19 @@ export class Player {
     m4: false,
     pistol: true,
     deagle: false,
+    rail: false,
+    g18: false,
+    mpx: false,
+    vulcan: false,
+    needle: false,
+    scatter: false,
+    burst: false,
+    arc: false,
+    swan: false,
     knife: true,
   };
+  reloadScale = 1;
+  damageScale = 1;
   primary: WeaponId | null = null;
   secondary: WeaponId = 'pistol';
   helmet = false;
@@ -207,13 +229,10 @@ export class Player {
       if (st.cooldown > 0) st.cooldown -= dt;
       if (st.reload > 0) {
         const def = WEAPONS[id];
-        st.reload -= dt;
+        st.reload -= dt / Math.max(0.5, this.reloadScale);
         const elapsed = def.reloadTime - Math.max(0, st.reload);
         if (!st.refilled && elapsed >= def.reloadTime * 0.65) {
-          const need = def.magSize - st.mag;
-          const take = Math.min(need, st.reserve);
-          st.mag += take;
-          st.reserve -= take;
+          st.mag = def.magSize;
           st.refilled = true;
           st.sprayIndex = 0;
         }
@@ -226,6 +245,7 @@ export class Player {
     }
     if (this.switchTimer > 0) this.switchTimer -= dt;
     if (this.spawnProtect > 0) this.spawnProtect -= dt;
+    if (this.damageGrace > 0) this.damageGrace = Math.max(0, this.damageGrace - dt);
 
     const rec = this.def.recoilRecovery;
     this.punchP = damp(this.punchP, 0, rec, dt);
@@ -237,7 +257,7 @@ export class Player {
     const def = this.def;
     if (def.id === 'knife') return false;
     if (st.reload > 0) return false;
-    if (st.mag >= def.magSize || st.reserve <= 0) return false;
+    if (st.mag >= def.magSize) return false;
     st.reload = def.reloadTime;
     st.refilled = false;
     this.reloadQueued = false;
@@ -284,6 +304,30 @@ export class Player {
     this.weapon = 'pistol';
   }
 
+  gauntletStart(accent = this.accent, health = 100): void {
+    this.cash = START_CASH;
+    this.applyLoadout('pistol', 'pistol', accent);
+    this.primary = null;
+    this.weapon = 'pistol';
+    this.health = health;
+    this.maxHealth = health;
+    this.armor = 0;
+    this.damageGrace = 0;
+    this.reloadScale = 1;
+    this.damageScale = 1;
+  }
+
+  giveAllGuns(accent = this.accent): void {
+    this.accent = accent;
+    this.helmet = true;
+    this.armor = 0;
+    for (const id of WEAPON_IDS) this.giveWeapon(id);
+    this.primary = 'rifle';
+    this.secondary = 'pistol';
+    this.weapon = 'rifle';
+    this.refillOwned();
+  }
+
   resetForRound(died: boolean): void {
     this.diedThisRound = died;
     if (died) {
@@ -324,9 +368,24 @@ export class Player {
     return 'knife';
   }
 
+  cycleOwned(dir: number): WeaponId | null {
+    const guns = WEAPON_IDS.filter((id) => id !== 'knife' && this.owned[id]);
+    if (guns.length <= 1) return null;
+    const idx = Math.max(0, guns.indexOf(this.weapon === 'knife' ? guns[0]! : this.weapon));
+    const next = guns[(idx + (dir >= 0 ? 1 : guns.length - 1)) % guns.length]!;
+    return this.switchTo(next) ? next : null;
+  }
+
+  heal(amount: number): void {
+    if (!this.alive) return;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+  }
+
   applyDamage(amount: number, fromX = 0, fromZ = 0): boolean {
     if (this.isDead || !this.alive || this.spawnProtect > 0) return false;
+    if (this.damageGrace > 0) return false;
     const result = applyCombatDamage(this, amount);
+    this.damageGrace = 0.12;
     if (result.applied <= 0 && !result.killed) return false;
     this.lastHurt = 0.55;
     this.hurtFlash = 1;

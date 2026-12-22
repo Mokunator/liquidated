@@ -1,25 +1,32 @@
 import { GameAudio } from './audio.ts';
 import { Bot, type EnemyRef } from './bots.ts';
-import { depenetrate, makeRayHit, raycastWorld, separateCircles } from './collision.ts';
+import { depenetrate, losClear, makeRayHit, raycastWorld, separateCircles } from './collision.ts';
 import {
   BOT_COUNT,
+  MAX_ACTIVE_HOSTILES,
+  WAVE_HEAL,
   DEG2RAD,
   MAX_FRAME_DT,
   MAX_TICKS_PER_FRAME,
   MOUSE_YAW,
   PLAYER_RADIUS,
   STAND_EYE,
+  START_HEALTH,
+  START_MULT,
   TICK_DT,
   TICK_RATE,
 } from './constants.ts';
 import { killReward } from './economy.ts';
+import { BOSS_SHOCKWAVE, enemyShotDamage, KILL_HEAL, playerShotDamage } from './ballistics.ts';
 import { Effects } from './effects.ts';
-import { inBuyZone, MatchClock, type RoundTally } from './match.ts';
+import { MatchClock } from './match.ts';
+import { killCallout, killScore, nextWeaponUnlock, waveClearBonus, waveForRound, weaponUnlockAfter } from './gauntlet.ts';
+import { applyXp, rankForLevel, xpToNext } from './progression.ts';
 import { makeActorHit, raycastActor } from './hitboxes.ts';
 import { Hud, type ScoreRow } from './hud.ts';
 import { Input } from './input.ts';
 import { LobbyScene } from './lobby.ts';
-import { buildBrushes, buildWaypoints, PLAYER_SPAWN, teamSpawns } from './map.ts';
+import { buildBrushes, buildWaypoints, PLAYER_SPAWN } from './map.ts';
 import { isPortrait, isTouchDevice } from './mobile.ts';
 import { TouchControls } from './touch.ts';
 import { angDelta, clamp, damp, lookDir, randSpread } from './math.ts';
@@ -28,17 +35,13 @@ import { Renderer } from './renderer.ts';
 import { PRIMARY_IDS, SECONDARY_IDS, type GameMode, type KillEvent, type RoundPhase, type SpecCam, type WeaponId } from './types.ts';
 import { Viewmodel } from './viewmodel.ts';
 import { hitMultiplier, weaponSpread, WEAPONS } from './weapons.ts';
-import { NetClient, SnapshotBuffer } from '../net/client.ts';
 import {
   DEFAULT_COSMETICS,
   VISOR_COLORS,
   type ArmorId,
   type Cosmetics,
   type HeadgearId,
-  type ChatMsg,
   type PlayerProfile,
-  type ServerMsg,
-  type SnapshotMsg,
   type VisorId,
 } from '../net/protocol.ts';
 import { apiBase, connectMockWallet, connectPhantom, isLocalHost, truncateWallet, verifyLogin } from '../net/wallet.ts';
@@ -54,7 +57,6 @@ const _bestHit = makeActorHit();
 const _muzzleNdc = new THREE.Vector3();
 const _muzzleWorld = new THREE.Vector3();
 const _specCam = new THREE.Vector3();
-const _zeroAxis = { x: 0, z: 0 };
 const _scoreRows: ScoreRow[] = [];
 
 function curveMobileLook(dx: number, dy: number): { dx: number; dy: number } {
@@ -75,6 +77,19 @@ export class Game {
   private bots: Bot[] = [];
   private brushes = buildBrushes();
   private nav = buildWaypoints();
+  private unbanked = 0;
+  private waveLabel = '';
+  private roundBannerT = 0;
+  private countdownCue = '';
+  private makerPulse = 0;
+  private waveQueue: Array<'scalper' | 'bruiser' | 'sniper' | 'maker'> = [];
+  private waveQuota = 0;
+  private waveKilled = 0;
+  private combo = 0;
+  private comboT = 0;
+  private runLevel = 1;
+  private runXp = 0;
+  private burstLeft = 0;
   private effects = new Effects();
   private view: Viewmodel;
   private lobby: LobbyScene;
@@ -115,26 +130,14 @@ export class Game {
   private accent = 0x00e676;
   private dragLobby = false;
   private lastDragX = 0;
-  private net = new NetClient();
-  private snaps = new SnapshotBuffer();
   private token = '';
   private wallet = '';
   private profile: PlayerProfile | null = null;
   private cosmetics: Cosmetics = { ...DEFAULT_COSMETICS };
   private localSlot = -1;
-  private queued = false;
-  private lastQueueJoin = 0;
-  private inputSeq = 0;
-  private lastSnap: SnapshotMsg | null = null;
-  private matchBanner = false;
   private lastTracer = { x: 0, y: 0, z: 0, local: false };
   private viewLookDX = 0;
   private viewLookDY = 0;
-  private needSpawnSync = false;
-  private netReload = false;
-  private demoMatch = false;
-  private chatLines: ChatMsg[] = [];
-  private enteredLive = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
@@ -161,13 +164,11 @@ export class Game {
     this.bindOnline();
     this.setupMobile();
     this.bindLobbyDrag(canvas);
-    this.net.onMessage = (msg) => this.onNet(msg);
-    this.net.onStatus = (connected) => this.onNetStatus(connected);
-    this.net.connect();
     void this.restoreSession();
+    void this.refreshLeaderboard();
     canvas.addEventListener('click', () => {
       if (this.mobile || !this.started || this.mode !== 'play' || this.paused || this.spectating) return;
-      if (this.phase !== 'live' && this.phase !== 'buy') return;
+      if (this.phase !== 'live' && this.phase !== 'buy' && this.phase !== 'countdown') return;
       this.input.requestLock();
     });
 
@@ -214,129 +215,237 @@ export class Game {
     (window as unknown as { __VECTOR_READY__?: boolean }).__VECTOR_READY__ = true;
   }
 
-  private startDemo(): void {
-    if (this.net.connected) this.net.send({ type: 'leave' });
+  private needsAccount(): boolean {
+    return Boolean(this.token && this.wallet && !this.wallet.startsWith('guest_') && !this.profile);
+  }
+
+  private showCreator(): void {
+    document.getElementById('creator')?.classList.remove('hidden');
+    this.refreshLoadoutPreview();
+  }
+
+  private async startGauntlet(): Promise<void> {
+    if (this.needsAccount()) {
+      this.showCreator();
+      return;
+    }
+    if (!this.token || !this.profile) {
+      const guest = await this.loginGuest();
+      if (!guest) return;
+    }
     this.localSlot = -1;
-    this.queued = false;
-    this.demoMatch = true;
     this.mode = 'play';
     this.spectating = false;
-    this.beginMatch(false);
+    this.beginMatch();
   }
 
-  private startSpectate(): void {
-    this.mode = 'spectate';
-    this.spectating = true;
-    this.specIndex = 0;
-    this.specCam = 'pov';
-    this.beginMatch(true);
-  }
-
-  private beginMatch(allBots: boolean): void {
+  private beginMatch(): void {
     this.started = true;
     this.paused = false;
-    this.matchBanner = false;
-    this.clock.start();
+    this.unbanked = 0;
+    this.clock.start(START_MULT);
     this.syncClock();
-    this.roundDamageEmerald = 0;
-    this.roundDamageCrimson = 0;
     this.kills.length = 0;
     this.audio.unlock();
     this.hud.setMenuVisible(false);
+    this.setPauseVisible(false);
+    this.setExtractVisible(false);
     this.hud.setMatchEnd(false, '', '');
-    this.hud.setBuyVisible(false);
-    this.player.pistolStart(this.accent);
+    this.player.gauntletStart(this.accent, START_HEALTH);
     this.player.kills = 0;
     this.player.deaths = 0;
     this.player.headshots = 0;
     this.player.damageDealt = 0;
-    this.player.alive = !allBots;
-    if (!allBots) this.spawnLocal();
+    this.player.alive = true;
+    this.spawnLocal();
     this.view.setWeapon(this.player.weapon);
-    for (const bot of this.bots) {
-      bot.active = this.demoMatch ? bot.id !== 2 : allBots || bot.id !== 2;
-      bot.kills = 0;
-      bot.deaths = 0;
-      bot.headshots = 0;
-      bot.damageDealt = 0;
-      bot.pistolStart();
-      if (bot.active) bot.spawn(this.brushes);
-    }
+    this.combo = 0;
+    this.runLevel = this.profile?.stats.level ?? 1;
+    this.runXp = this.profile?.stats.xp ?? 0;
+    this.spawnWave();
+    this.flashRoundBanner();
+    this.audio.startMusic(this.clock.round % 5 === 0 ? 'boss' : 'combat');
     if (!this.mobile && this.mode === 'play') this.input.requestLock();
     this.syncMobileUi();
   }
 
+  private spawnWave(): void {
+    const wave = waveForRound(this.clock.round);
+    this.waveLabel = wave.label;
+    this.waveQuota = wave.quota;
+    this.waveKilled = 0;
+    this.waveQueue = wave.enemies.slice();
+    for (const bot of this.bots) {
+      bot.active = false;
+      bot.alive = false;
+    }
+    const cap = Math.min(MAX_ACTIVE_HOSTILES, this.waveQueue.length);
+    for (let i = 0; i < cap; i++) this.spawnNextHostile();
+    const preview = document.getElementById('wave-preview');
+    if (preview) preview.textContent = `WAVE ${this.clock.round} · ${wave.quota} HOSTILES`;
+  }
+
+  private spawnNextHostile(): void {
+    const kind = this.waveQueue.shift();
+    if (!kind) return;
+    const bot = this.bots.find((b) => !b.active) ?? this.bots.find((b) => !b.alive);
+    if (!bot) {
+      this.waveQueue.unshift(kind);
+      return;
+    }
+    bot.setKind(kind, this.clock.round);
+    bot.active = true;
+    bot.spawn(this.brushes);
+    this.renderer.setEnemyLook(bot.id, kind);
+  }
+
   private spawnLocal(): void {
-    const spots = teamSpawns('emerald');
-    const s = spots[0]!;
-    this.player.spawn(s.x, s.y, s.z, this.brushes);
+    this.player.spawn(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, this.brushes);
     this.player.yaw = Math.PI;
+  }
+
+  private handlePauseInput(): void {
+    if (!this.input.pausePressed || !this.started || this.mode !== 'play' || this.phase === 'extract' || this.phase === 'liquidated' || this.phase === 'banked') return;
+    if (this.paused) this.resumeMatch();
+    else this.pauseMatch();
+  }
+
+  private pauseMatch(): void {
+    if (!this.started || this.mode !== 'play' || this.phase === 'extract' || this.phase === 'liquidated' || this.phase === 'banked') return;
+    this.paused = true;
+    this.hud.setMenuVisible(false);
+    this.setPauseVisible(true);
+    this.audio.setMusicPaused(true);
+    this.releaseCursor();
+    this.syncMobileUi();
+  }
+
+  private resumeMatch(): void {
+    this.paused = false;
+    this.setPauseVisible(false);
+    this.hud.setMenuVisible(false);
+    this.audio.setMusicPaused(false);
+    this.captureCursor();
+    this.syncMobileUi();
+  }
+
+  private setPauseVisible(visible: boolean): void {
+    document.getElementById('pause-menu')?.classList.toggle('hidden', !visible);
+  }
+
+  private setExtractVisible(visible: boolean): void {
+    document.getElementById('extract-menu')?.classList.toggle('hidden', !visible);
+  }
+
+  private setBuyWindowVisible(visible: boolean): void {
+    document.getElementById('buy-window')?.classList.toggle('hidden', !visible);
+  }
+
+  private releaseCursor(): void {
+    document.body.classList.add('cursor-free');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  private captureCursor(): void {
+    document.body.classList.remove('cursor-free');
+    if (!this.mobile && this.started && this.mode === 'play' && this.player.alive && this.phase !== 'liquidated') {
+      this.input.requestLock();
+    }
+  }
+
+  private showLiquidated(): void {
+    if (this.phase === 'banked') return;
+    if (this.phase === 'liquidated' && !document.getElementById('match-end')?.classList.contains('hidden')) return;
+    this.clock.beginLiquidated();
+    this.phase = 'liquidated';
+    void this.bankScore(this.unbanked, false, true);
+    this.hud.setMatchEnd(true, 'LIQUIDATED', `${this.unbanked} BANKED`, `<div>WAVE ${this.clock.round}</div><div>LEVEL ${this.runLevel} · ${rankForLevel(this.runLevel)}</div><div>CASH STACK $${this.player.cash}</div>`);
+    this.audio.stopMusic();
+    this.releaseCursor();
+    const again = document.getElementById('play-again');
+    if (again) again.textContent = 'RUN IT BACK';
+  }
+
+  private async bankScore(score: number, win: boolean, final = false): Promise<void> {
+    const local = JSON.parse(localStorage.getItem('liquidated.board') ?? '[]') as Array<{ callsign: string; score: number }>;
+    local.push({ callsign: this.profile?.callsign ?? 'GUEST', score });
+    local.sort((a, b) => b.score - a.score);
+    localStorage.setItem('liquidated.board', JSON.stringify(local.slice(0, 10)));
+    if (!this.token || (this.wallet || '').startsWith('guest_')) {
+      void this.refreshLeaderboard();
+      return;
+    }
+    try {
+      await fetch(`${apiBase()}/leaderboard`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: this.token, score, win, final, liquidations: final ? this.player.kills : 0, headshots: final ? this.player.headshots : 0, xp: this.runXp, level: this.runLevel }),
+      });
+    } catch {
+      /* local board still updates */
+    }
+    void this.refreshLeaderboard();
+  }
+
+  private async refreshLeaderboard(): Promise<void> {
+    const root = document.getElementById('leaderboard-list');
+    if (!root) return;
+    let rows: Array<{ callsign: string; score: number }> = [];
+    try {
+      const res = await fetch(`${apiBase()}/leaderboard`);
+      const data = (await res.json()) as { rows?: Array<{ callsign: string; score: number }> };
+      rows = data.rows ?? [];
+    } catch {
+      rows = JSON.parse(localStorage.getItem('liquidated.board') ?? '[]') as Array<{ callsign: string; score: number }>;
+    }
+    root.innerHTML = rows.slice(0, 10).map((row, i) => `<div class="board-row"><span>${i + 1}. ${row.callsign}</span><b>${row.score}</b></div>`).join('') || '<div class="board-row">NO RUNS BANKED</div>';
+  }
+
+  private handleWeaponKeys(): void {
+    if (this.input.weaponSlot === 1) {
+      const id = this.player.slotWeapon(1);
+      if (id) this.switchWeapon(id);
+    }
+    if (this.input.weaponSlot === 2) this.switchWeapon(this.player.secondary);
+    if (this.input.weaponSlot === 3) this.switchWeapon('knife');
+    if (this.input.cycleWeapon) {
+      const next = this.player.cycleOwned(this.input.cycleDir);
+      this.input.cycleWeapon = false;
+      if (next) {
+        this.burstLeft = 0;
+        this.view.setWeapon(next);
+        this.audio.drawClick();
+      }
+    }
   }
 
   private syncClock(): void {
     this.phase = this.clock.phase;
     this.phaseTime = this.clock.phaseTime;
-    this.scoreEmerald = this.clock.scoreEmerald;
-    this.scoreCrimson = this.clock.scoreCrimson;
+    this.scoreEmerald = this.unbanked;
+    this.scoreCrimson = this.bots.filter((b) => b.active && b.alive).length;
   }
 
   private returnLobby(): void {
-    if (this.net.connected) this.net.send({ type: 'leave' });
     this.localSlot = -1;
-    this.queued = false;
     this.mode = 'lobby';
     this.phase = 'lobby';
     this.started = false;
     this.paused = false;
     this.spectating = false;
     this.hud.setMatchEnd(false, '', '');
+    this.setPauseVisible(false);
+    this.setExtractVisible(false);
     this.hud.setMenuVisible(true);
     this.hud.setSpectator(false, '', '', false);
-    this.chatLines = [];
-    this.enteredLive = false;
-    if (document.pointerLockElement) document.exitPointerLock();
+    this.audio.stopMusic();
+    this.releaseCursor();
     this.syncPrematchUi();
     this.syncMobileUi();
   }
 
   private syncPrematchUi(): void {
-    const root = document.getElementById('prematch');
-    const show = this.inPrematch();
-    root?.classList.toggle('hidden', !show);
-    if (!show) return;
-    const status = document.getElementById('prematch-status');
-    const count = document.getElementById('prematch-count');
-    const roster = document.getElementById('prematch-roster');
-    const phase = this.lastSnap?.phase ?? this.phase;
-    const humans = this.lastSnap?.humans ?? 0;
-    if (status) {
-      status.textContent =
-        phase === 'countdown'
-          ? 'MATCH STARTING'
-          : humans < 2
-            ? `WAITING FOR 2+ PLAYERS  ${humans}/6`
-            : `LOBBY  ${humans}/6`;
-    }
-    if (count) {
-      const secs = Math.max(0, Math.ceil(this.lastSnap?.phaseTime ?? 0));
-      count.textContent = String(secs);
-      count.classList.toggle('hidden', phase !== 'countdown');
-    }
-    if (roster) {
-      const players = this.lastSnap?.lobby ?? [];
-      roster.innerHTML = Array.from({ length: 6 }, (_, i) => {
-        const p = players.find((entry) => entry.slot === i);
-        if (!p) return `<div class="slot empty">OPEN SLOT</div>`;
-        return `<div class="slot ${p.team}"><b>${p.name}</b><span>${p.team.toUpperCase()}</span></div>`;
-      }).join('');
-    }
-    const log = document.getElementById('chat-log');
-    if (log) {
-      log.innerHTML = this.chatLines
-        .map((line) => `<div class="${line.team}"><b>${line.name}</b> ${escapeHtml(line.text)}</div>`)
-        .join('');
-      log.scrollTop = log.scrollHeight;
-    }
+    document.getElementById('prematch')?.classList.add('hidden');
   }
 
   private onResize = (): void => {
@@ -347,15 +456,15 @@ export class Game {
   };
 
   private onPointerLock = (): void => {
-    if (this.mobile || this.inPrematch()) return;
-    const buyOpen = !document.getElementById('buy-menu')?.classList.contains('hidden');
-    if (!this.input.pointerLocked && this.started && this.phase !== 'match' && !buyOpen && this.mode === 'play') {
-      this.paused = true;
-      this.hud.setMenuVisible(true);
+    if (this.mobile) return;
+    if (!this.input.pointerLocked && this.started && this.phase !== 'banked' && this.phase !== 'liquidated' && this.phase !== 'extract' && this.mode === 'play') {
+      this.pauseMatch();
     }
     if (this.input.pointerLocked) {
       this.paused = false;
+      this.setPauseVisible(false);
       this.hud.setMenuVisible(false);
+      this.audio.setMusicPaused(false);
     }
   };
 
@@ -368,6 +477,7 @@ export class Game {
     this.fps = this.fps * 0.9 + (dt > 0 ? 1 / dt : 60) * 0.1;
 
     this.applyLook(dt);
+    this.handlePauseInput();
 
     this.acc += dt;
     let ticks = 0;
@@ -378,7 +488,6 @@ export class Game {
       this.tickCount += 1;
     }
     if (ticks === MAX_TICKS_PER_FRAME) this.acc = 0;
-    this.flushOnlineInput();
 
     this.tickWindow += dt;
     if (this.tickWindow >= 0.5) {
@@ -397,7 +506,7 @@ export class Game {
   private applyLook(dt: number): void {
     this.viewLookDX = 0;
     this.viewLookDY = 0;
-    if (this.mode === 'lobby' || this.spectating || this.inPrematch()) return;
+    if (this.mode === 'lobby' || this.spectating) return;
     if (!this.input.lookActive || !this.player.alive) return;
     const look = this.input.consumeLook();
     this.viewLookDX = look.dx;
@@ -452,11 +561,7 @@ export class Game {
 
   private tick(dt: number): void {
     this.simTime += dt;
-    if (this.mode === 'lobby' || this.inPrematch()) return;
-    if (this.inOnlineSession()) {
-      this.tickOnline(dt);
-      return;
-    }
+    if (this.mode === 'lobby') return;
 
     const axis = this.input.axis();
     const playing =
@@ -476,31 +581,25 @@ export class Game {
       this.player.prevPos.z = this.player.pos.z;
       this.player.punchP = 0;
       this.player.punchY = 0;
-      this.spectating = true;
-    } else if (playing && !this.paused && (this.phase === 'live' || this.phase === 'buy') && !this.spectating) {
+      this.showLiquidated();
+    } else if (playing && !this.paused && (this.phase === 'live' || this.phase === 'buy' || this.phase === 'countdown') && !this.spectating) {
       const adsTarget = this.input.adsDown && this.player.weapon !== 'knife' && this.player.state.reload <= 0 ? 1 : 0;
       this.player.ads = damp(this.player.ads, adsTarget, 14, dt);
-      if (this.input.weaponSlot === 1) {
-        const id = this.player.slotWeapon(1);
-        if (id) this.switchWeapon(id);
-      }
-      if (this.input.weaponSlot === 2) this.switchWeapon(this.player.secondary);
-      if (this.input.weaponSlot === 3) this.switchWeapon('knife');
-      if (this.input.buyPressed) this.openBuy();
-      if (this.phase === 'buy') {
-        this.player.tickMove(dt, 0, 0, false, false, false, this.brushes, _forward, _right, this.mobile, 1);
+      this.handleWeaponKeys();
+      if (this.phase === 'buy' || this.phase === 'countdown') {
+        const axis = this.input.axis();
+        this.player.tickMove(dt, axis.x, axis.z, this.input.walking, this.input.crouching, this.input.jumpHeld, this.brushes, _forward, _right, this.mobile, 1);
         this.player.tickWeapons(dt, this.simTime);
       } else {
       if (this.input.reloadPressed) this.player.reloadQueued = true;
       if (this.player.reloadQueued && this.player.tryReload()) {
-        this.audio.reloadClick(0);
+        this.audio.reloadClick(0, this.player.weapon);
         this.reloadStage = 1;
         this.view.setReload(1);
       } else if (
         this.player.reloadQueued &&
         (this.player.weapon === 'knife' ||
-          this.player.state.mag >= this.player.def.magSize ||
-          this.player.state.reserve <= 0)
+          this.player.state.mag >= this.player.def.magSize)
       ) {
         this.player.reloadQueued = false;
       }
@@ -545,17 +644,20 @@ export class Game {
       if (this.player.state.reload > 0) {
         const t = this.player.state.reload / this.player.def.reloadTime;
         this.view.setReload(t);
-        const elapsed = 1 - t;
-        if (this.reloadStage === 1 && elapsed >= 0.28) {
-          this.audio.reloadClick(1);
+        const elapsed = (1 - t) * this.player.def.reloadTime;
+        if (this.reloadStage === 1 && elapsed >= 0.15) {
+          this.audio.reloadClick(1, this.player.weapon);
           this.reloadStage = 2;
         }
-        if (this.reloadStage === 2 && elapsed >= 0.58) {
-          this.audio.reloadClick(2);
+        if (this.reloadStage === 2 && elapsed >= this.player.def.reloadTime * 0.65) {
+          this.audio.reloadClick(2, this.player.weapon);
           this.reloadStage = 3;
         }
+        if (this.reloadStage === 3 && elapsed >= this.player.def.reloadTime * 0.85) {
+          this.audio.reloadClick(3, this.player.weapon);
+          this.reloadStage = 4;
+        }
         if (this.player.state.reload < dt * 2) {
-          this.audio.reloadClick(3);
           this.reloadStage = 0;
         }
       } else {
@@ -564,13 +666,13 @@ export class Game {
       }
       }
     } else if (this.mode === 'play') {
+      if (!this.paused && this.player.alive && !this.spectating) this.handleWeaponKeys();
       this.player.tickWeapons(dt, this.simTime);
     }
 
     for (const bot of this.bots) {
       if (!bot.active) continue;
-      bot.frozen = this.phase !== 'live' || this.paused || this.clock.wipeBeat > 0;
-      if (this.phase === 'buy') bot.autoBuy();
+      bot.frozen = this.phase !== 'live' || this.paused;
       const enemies = this.enemiesFor(bot.team);
       const shot = bot.tick(dt, this.brushes, this.nav.points, this.nav.edges, enemies, this.bots);
       bot.resolveCrowd(this.bots, enemies, this.brushes);
@@ -578,7 +680,7 @@ export class Game {
         bot.stepDistance = 0;
         this.audio.footstep(bot.pos.x, bot.pos.y, bot.pos.z, false, bot.id % 2 === 0);
       }
-      if (shot && this.phase === 'live' && this.clock.wipeBeat <= 0) {
+      if (shot && this.phase === 'live') {
         this.resolveBotShot(bot, shot.originX, shot.originY, shot.originZ, shot.dirX, shot.dirY, shot.dirZ);
       }
     }
@@ -626,9 +728,8 @@ export class Game {
     }
     this.touch = new TouchControls(this.input, unlock);
     document.getElementById('pause-btn')?.addEventListener('click', () => {
-      this.paused = !this.paused;
-      this.hud.setMenuVisible(this.paused);
-      this.syncMobileUi();
+      if (this.paused) this.resumeMatch();
+      else this.pauseMatch();
     });
     this.syncMobileUi();
   }
@@ -637,7 +738,7 @@ export class Game {
     const portrait = this.mobile && isPortrait();
     document.getElementById('rotate-prompt')?.classList.toggle('hidden', !portrait);
     const showTouch =
-      this.mobile && this.started && !this.paused && !portrait && this.phase !== 'match' && this.mode === 'play' && !this.spectating;
+      this.mobile && this.started && !this.paused && !portrait && this.phase !== 'banked' && this.phase !== 'liquidated' && this.mode === 'play' && !this.spectating;
     this.touch?.setVisible(showTouch);
     document.getElementById('pause-btn')?.classList.toggle('hidden', !this.mobile || !this.started || portrait);
   }
@@ -674,6 +775,7 @@ export class Game {
 
   private switchWeapon(id: WeaponId): void {
     if (this.player.switchTo(id)) {
+      this.burstLeft = 0;
       this.view.setWeapon(id);
       this.audio.drawClick();
     }
@@ -684,14 +786,16 @@ export class Game {
     const st = this.player.state;
     if (this.player.switchTimer > 0 || st.reload > 0) return;
     const stab = def.id === 'knife' && this.input.adsDown && this.input.firePressed;
-    const want = stab || (def.automatic ? this.input.fireDown : this.input.firePressed);
+    const burst = def.burst ?? 1;
+    const want = stab || this.burstLeft > 0 || (def.automatic ? this.input.fireDown : this.input.firePressed);
     if (!want) return;
     if (st.cooldown > 0) return;
     if (def.id !== 'knife' && st.mag <= 0) {
+      this.burstLeft = 0;
       if (this.input.firePressed) this.audio.dryFire();
       this.player.reloadQueued = true;
       if (this.player.tryReload()) {
-        this.audio.reloadClick(0);
+        this.audio.reloadClick(0, this.player.weapon);
         this.reloadStage = 1;
         this.view.setReload(1);
       }
@@ -700,7 +804,13 @@ export class Game {
 
     this.player.spawnProtect = 0;
     if (def.id !== 'knife') st.mag -= 1;
-    st.cooldown = def.fireInterval;
+    if (burst > 1) {
+      if (this.burstLeft <= 0) this.burstLeft = burst;
+      this.burstLeft -= 1;
+      st.cooldown = this.burstLeft > 0 ? 0.055 : def.fireInterval;
+    } else {
+      st.cooldown = def.fireInterval;
+    }
     st.lastFire = this.simTime;
     const pattern = def.pattern[Math.min(st.sprayIndex, def.pattern.length - 1)]!;
     st.sprayIndex += 1;
@@ -733,29 +843,6 @@ export class Game {
       this.effects.spawnBarrelSmoke(_muzzleWorld.x, _muzzleWorld.y, _muzzleWorld.z, _dir.x, _dir.y, _dir.z);
       this.effects.spawnBrass(_muzzleWorld.x + _right.x * 4, _muzzleWorld.y - 2, _muzzleWorld.z + _right.z * 4, _right.x, _right.z);
     }
-    if (this.inOnlineSession()) {
-      if (def.id !== 'knife') {
-        const hit = this.traceVisual(ox, oy, oz, _dir.x, _dir.y, _dir.z, def.range);
-        const tx = hit ? _bestHit.px : ox + _dir.x * 900;
-        const ty = hit ? _bestHit.py : oy + _dir.y * 900;
-        const tz = hit ? _bestHit.pz : oz + _dir.z * 900;
-        const sx = tx - _muzzleWorld.x;
-        const sy = ty - _muzzleWorld.y;
-        const sz = tz - _muzzleWorld.z;
-        const slen = Math.hypot(sx, sy, sz) || 1;
-        const lead = Math.min(70, Math.max(36, slen * 0.12));
-        this.effects.spawnTracer(
-          _muzzleWorld.x + (sx / slen) * lead,
-          _muzzleWorld.y + (sy / slen) * lead,
-          _muzzleWorld.z + (sz / slen) * lead,
-          tx,
-          ty,
-          tz,
-        );
-      }
-      return;
-    }
-
     if (def.id === 'knife') {
       const dmg = stab ? 95 : def.damage;
       st.cooldown = stab ? 0.7 : def.fireInterval;
@@ -763,7 +850,24 @@ export class Game {
       return;
     }
 
-    const hit = this.hitscan(ox, oy, oz, _dir.x, _dir.y, _dir.z, def.range, def.damage, def.name, false);
+    const pellets = def.pellets ?? 1;
+    const pierce = def.pierce ?? 1;
+    let hit = false;
+    if (pellets > 1) {
+      for (let i = 0; i < pellets; i++) {
+        randSpread(Math.max(def.baseSpread, 0.04), _spread);
+        const px = _dir.x + _spread.x;
+        const py = _dir.y + _spread.y;
+        const pz = _dir.z + _spread.z;
+        const inv = 1 / Math.hypot(px, py, pz);
+        if (this.hitscan(ox, oy, oz, px * inv, py * inv, pz * inv, def.range, def.damage, def.name, false)) hit = true;
+      }
+    } else if (pierce > 1) {
+      hit = this.pierceHitscan(ox, oy, oz, _dir.x, _dir.y, _dir.z, def.range, def.damage, def.name, pierce);
+    } else {
+      hit = this.hitscan(ox, oy, oz, _dir.x, _dir.y, _dir.z, def.range, def.damage, def.name, false);
+      if (hit && (def.chain ?? 0) > 0) this.chainArc(_bestHit.actorId, def.chain ?? 0, def.damage * 0.55, def.name);
+    }
     const tx = hit ? _bestHit.px : ox + _dir.x * 900;
     const ty = hit ? _bestHit.py : oy + _dir.y * 900;
     const tz = hit ? _bestHit.pz : oz + _dir.z * 900;
@@ -788,39 +892,6 @@ export class Game {
     this.renderer.camera.updateProjectionMatrix();
     _muzzleWorld.set(_muzzleNdc.x, _muzzleNdc.y, 0.35);
     _muzzleWorld.unproject(this.renderer.camera);
-  }
-
-  private traceVisual(
-    ox: number,
-    oy: number,
-    oz: number,
-    dx: number,
-    dy: number,
-    dz: number,
-    range: number,
-  ): boolean {
-    const world = raycastWorld(ox, oy, oz, dx, dy, dz, range, this.brushes, _worldHit);
-    let best = world ? _worldHit.dist : range;
-    _bestHit.hit = false;
-    for (const bot of this.bots) {
-      if (!bot.active || !bot.alive || bot.id === this.localSlot) continue;
-      if (bot.team === this.localTeam()) continue;
-      if (raycastActor(ox, oy, oz, dx, dy, dz, best, bot.id, bot.pos.x, bot.pos.y, bot.pos.z, bot.height, _actorHit)) {
-        best = _actorHit.dist;
-        _bestHit.hit = true;
-        _bestHit.px = _actorHit.px;
-        _bestHit.py = _actorHit.py;
-        _bestHit.pz = _actorHit.pz;
-      }
-    }
-    if (_bestHit.hit) return true;
-    if (world) {
-      _bestHit.px = _worldHit.px;
-      _bestHit.py = _worldHit.py;
-      _bestHit.pz = _worldHit.pz;
-      return true;
-    }
-    return false;
   }
 
   private hitscan(
@@ -856,7 +927,7 @@ export class Game {
 
     if (_bestHit.hit) {
       const bot = this.bots[_bestHit.actorId]!;
-      const dmg = damage * hitMultiplier(_bestHit.group);
+      const dmg = playerShotDamage(damage, this.player.weapon, _bestHit.dist, _bestHit.group) * this.player.damageScale;
       const hx = bot.pos.x - this.player.pos.x;
       const hz = bot.pos.z - this.player.pos.z;
       const hlen = Math.hypot(hx, hz) || 1;
@@ -865,7 +936,14 @@ export class Game {
       this.renderer.flashBot(bot.id, _bestHit.group === 'head');
       this.player.damageDealt += dmg;
       this.roundDamageEmerald += dmg;
-      this.effects.spawnPopup(_bestHit.px, _bestHit.py + 8, _bestHit.pz, dmg, _bestHit.group === 'head');
+      this.effects.spawnPopup(
+        _bestHit.px,
+        _bestHit.py + 8,
+        _bestHit.pz,
+        dmg,
+        _bestHit.group === 'head',
+        _bestHit.group === 'head' ? `-${Math.round(dmg)} CRIT!` : `-${Math.round(dmg)}`,
+      );
       this.hud.flashHit(killed, _bestHit.group === 'head');
       this.effects.spawnBlood(_bestHit.px, _bestHit.py, _bestHit.pz, hx / hlen, 0.2, hz / hlen);
       if (_bestHit.group === 'head') this.audio.headshot();
@@ -881,6 +959,78 @@ export class Game {
       this.effects.spawnImpact(_worldHit.px, _worldHit.py, _worldHit.pz, _worldHit.nx, _worldHit.ny, _worldHit.nz);
     }
     return false;
+  }
+
+  private pierceHitscan(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    range: number,
+    damage: number,
+    weaponName: string,
+    pierce: number,
+  ): boolean {
+    const world = raycastWorld(ox, oy, oz, dx, dy, dz, range, this.brushes, _worldHit);
+    const wall = world ? _worldHit.dist : range;
+    const hits: Array<{ id: number; dist: number; group: 'head' | 'chest' | 'limb'; px: number; py: number; pz: number }> = [];
+    for (const bot of this.bots) {
+      if (!bot.active || !bot.alive || bot.team !== 'crimson') continue;
+      if (raycastActor(ox, oy, oz, dx, dy, dz, wall, bot.id, bot.pos.x, bot.pos.y, bot.pos.z, bot.height, _actorHit)) {
+        hits.push({ id: bot.id, dist: _actorHit.dist, group: _actorHit.group, px: _actorHit.px, py: _actorHit.py, pz: _actorHit.pz });
+      }
+    }
+    hits.sort((a, b) => a.dist - b.dist);
+    let any = false;
+    for (let i = 0; i < Math.min(pierce, hits.length); i++) {
+      const hit = hits[i]!;
+      const bot = this.bots[hit.id]!;
+      const dmg = playerShotDamage(damage * (1 - i * 0.12), this.player.weapon, hit.dist, hit.group) * this.player.damageScale;
+      const hx = bot.pos.x - this.player.pos.x;
+      const hz = bot.pos.z - this.player.pos.z;
+      const hlen = Math.hypot(hx, hz) || 1;
+      if (bot.isDead) continue;
+      const killed = bot.applyDamage(dmg, hx / hlen, hz / hlen);
+      this.renderer.flashBot(bot.id, hit.group === 'head');
+      this.player.damageDealt += dmg;
+      this.effects.spawnPopup(hit.px, hit.py + 8, hit.pz, dmg, hit.group === 'head', hit.group === 'head' ? `-${Math.round(dmg)} CRIT!` : `-${Math.round(dmg)}`);
+      this.effects.spawnBlood(hit.px, hit.py, hit.pz, hx / hlen, 0.2, hz / hlen);
+      this.hud.flashHit(killed, hit.group === 'head');
+      if (killed) this.registerKill(this.player, bot, weaponName, hit.group === 'head', true);
+      _bestHit.hit = true;
+      _bestHit.actorId = hit.id;
+      _bestHit.px = hit.px;
+      _bestHit.py = hit.py;
+      _bestHit.pz = hit.pz;
+      _bestHit.dist = hit.dist;
+      _bestHit.group = hit.group;
+      any = true;
+    }
+    if (!any && world) {
+      this.effects.spawnImpact(_worldHit.px, _worldHit.py, _worldHit.pz, _worldHit.nx, _worldHit.ny, _worldHit.nz);
+    }
+    return any;
+  }
+
+  private chainArc(sourceId: number, radius: number, damage: number, weaponName: string): void {
+    const source = this.bots[sourceId];
+    if (!source) return;
+    for (const bot of this.bots) {
+      if (!bot.active || !bot.alive || bot.id === sourceId || bot.team !== 'crimson') continue;
+      const dx = bot.pos.x - source.pos.x;
+      const dz = bot.pos.z - source.pos.z;
+      if (dx * dx + dz * dz > radius * radius) continue;
+      if (!losClear(source.pos.x, source.pos.y + source.height * 0.6, source.pos.z, bot.pos.x, bot.pos.y + bot.height * 0.6, bot.pos.z, this.brushes)) continue;
+      const dmg = damage * this.player.damageScale;
+      const killed = bot.applyDamage(dmg, dx, dz);
+      this.renderer.flashBot(bot.id, false);
+      this.player.damageDealt += dmg;
+      this.effects.spawnPopup(bot.pos.x, bot.pos.y + bot.height * 0.7, bot.pos.z, dmg, false, `-${Math.round(dmg)} ARC`);
+      this.effects.spawnTracer(source.pos.x, source.pos.y + source.height * 0.6, source.pos.z, bot.pos.x, bot.pos.y + bot.height * 0.6, bot.pos.z);
+      if (killed) this.registerKill(this.player, bot, weaponName, false, true);
+    }
   }
 
   private resolveBotShot(bot: Bot, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): void {
@@ -913,7 +1063,8 @@ export class Game {
     }
 
     if (hitPlayer) {
-      const dmg = WEAPONS[bot.weapon].damage * hitMultiplier(group);
+      const dist = Math.hypot(this.player.pos.x - bot.pos.x, this.player.pos.y - bot.pos.y, this.player.pos.z - bot.pos.z);
+      const dmg = enemyShotDamage(bot.kind, this.clock.round, bot.weapon, dist, group);
       if (this.player.isDead) {
         /* already liquidated */
       } else {
@@ -953,14 +1104,14 @@ export class Game {
     this.effects.spawnTracer(ox, oy, oz, tx, ty, tz);
   }
 
-  private pushKill(killer: string, victim: string, weapon: string, headshot: boolean): void {
-    this.kills.unshift({ killer, victim, weapon, headshot, ttl: 4 });
+  private pushKill(killer: string, victim: string, weapon: string, headshot: boolean, callout?: string): void {
+    this.kills.unshift({ killer, victim, weapon, headshot, ttl: 4, callout });
     if (this.kills.length > 6) this.kills.pop();
   }
 
   private render(dt: number, alpha: number): void {
-    document.body.classList.toggle('lobby', this.mode === 'lobby' || this.inPrematch());
-    document.body.classList.toggle('prematch', this.inPrematch());
+    document.body.classList.toggle('lobby', this.mode === 'lobby');
+    document.body.classList.remove('prematch');
     document.body.classList.toggle('spectating', this.spectating);
     this.syncPrematchUi();
     if (this.mode === 'lobby' || (!this.started && this.phase === 'lobby')) {
@@ -970,17 +1121,7 @@ export class Game {
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
       this.hud.setSpectator(false, '', '', false);
-      this.hud.setTelemetry(this.fps, this.net.pingMs, true);
-      this.syncPrematchUi();
-      this.syncMobileUi();
-      return;
-    }
-    if (this.inPrematch()) {
-      this.lobby.setRoster(this.lastSnap?.lobby ?? []);
-      this.lobby.update(dt);
-      this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
-      this.hud.setTelemetry(this.fps, this.net.pingMs, true);
-      this.syncPrematchUi();
+      this.hud.setTelemetry(this.fps, 0, true);
       this.syncMobileUi();
       return;
     }
@@ -1020,7 +1161,6 @@ export class Game {
 
     const px = this.player.pos.x;
     const pz = this.player.pos.z;
-    if (this.inOnlineSession()) this.applyInterpolated();
     const hideId =
       this.spectating && this.specCam === 'pov'
         ? this.followedBotId()
@@ -1064,15 +1204,27 @@ export class Game {
       this.spectating,
       this.scoreRows(),
     );
-    const banner = this.inOnlineSession() ? (this.lastSnap?.banner ?? '') : this.clock.hudLine();
-    this.hud.setRoundHud(this.phaseTime, this.scoreEmerald, this.scoreCrimson, banner, this.player.cash);
-    this.hud.setTelemetry(this.fps, this.net.pingMs, this.mode === 'play' || this.mode === 'spectate');
-    this.hud.buyButton.classList.toggle('hidden', this.mode !== 'play' || this.phase !== 'buy' || this.spectating || !this.player.alive);
+    const banner = this.clock.hudLine();
+    this.hud.setRoundHud(this.phaseTime, this.unbanked, this.scoreCrimson, banner, this.player.cash);
+    this.hud.setTelemetry(this.fps, 0, this.mode === 'play');
+    const waveBreak = this.phase === 'buy' && this.player.alive && !this.spectating;
+    this.setBuyWindowVisible(waveBreak);
+    if (waveBreak) {
+      const timer = document.getElementById('buy-window-timer');
+      if (timer) timer.textContent = String(Math.max(0, Math.ceil(this.phaseTime)));
+    }
+    this.setExtractVisible(false);
+    const remaining = Math.max(0, this.waveQuota - this.waveKilled);
+    const combo = this.combo >= 2 ? ` · COMBO ${this.combo}x` : '';
+    const nextGun = nextWeaponUnlock(this.clock.round);
+    const unlockHint = nextGun && !this.player.owned[nextGun.id] ? ` · NEXT GUN WAVE ${nextGun.afterWave}` : '';
+    this.hud.setObjective(`WAVE ${this.clock.round} · ${remaining} / ${this.waveQuota} HOSTILES LEFT${combo} · LV ${this.runLevel}${unlockHint}`);
+    this.hud.setLastHostile(remaining <= 2 && remaining > 0 && this.phase === 'live');
     this.hud.setExtractHint(false);
     this.renderer.setExtractVisible(false);
     if (this.spectating) {
       const target = this.followTarget();
-      this.hud.setSpectator(true, target?.name ?? 'SPECTATING', this.specCam === 'pov' ? 'POV' : 'CHASE', this.mode === 'spectate');
+      this.hud.setSpectator(true, target?.name ?? 'SPECTATING', this.specCam === 'pov' ? 'POV' : 'CHASE', false);
     } else {
       this.hud.setSpectator(false, '', '', false);
     }
@@ -1080,32 +1232,31 @@ export class Game {
   }
 
   private bindMenus(): void {
-    this.hud.buyButton.addEventListener('click', () => this.openBuy());
-    document.getElementById('shop-close')?.addEventListener('click', () => this.closeBuy());
-    document.getElementById('play-tdm')?.addEventListener('click', () => {
-      if (this.started && this.phase === 'live' && this.mode === 'play') {
-        this.paused = false;
-        this.hud.setMenuVisible(false);
-        if (!this.mobile) this.input.requestLock();
-        this.syncMobileUi();
+    document.getElementById('demo-tdm')?.addEventListener('click', () => {
+      if (this.started && this.paused && this.mode === 'play') {
+        this.resumeMatch();
         return;
       }
-      void this.joinFight();
+      void this.startGauntlet();
     });
-    document.getElementById('demo-tdm')?.addEventListener('click', () => this.startDemo());
+    document.getElementById('play-mp')?.addEventListener('click', (e) => {
+      e.preventDefault();
+    });
+    document.getElementById('pause-resume')?.addEventListener('click', () => this.resumeMatch());
+    document.getElementById('pause-exit')?.addEventListener('click', () => this.returnLobby());
+    document.getElementById('run-it-back')?.addEventListener('click', () => {
+      void this.startGauntlet();
+    });
     document.getElementById('spectate-match')?.addEventListener('click', () => this.spectateLive());
     document.getElementById('chat-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = document.getElementById('chat-input') as HTMLInputElement | null;
       const text = input?.value.trim() ?? '';
-      if (!text || !this.net.connected) return;
-      this.net.send({ type: 'chat', text });
+      if (!text) return;
       if (input) input.value = '';
     });
     document.getElementById('play-again')?.addEventListener('click', () => {
-      if (this.demoMatch) this.startDemo();
-      else if (this.inOnlineSession() && this.phase === 'match') this.net.send({ type: 'rematch' });
-      else void this.joinFight();
+      void this.startGauntlet();
     });
     document.getElementById('return-lobby')?.addEventListener('click', () => this.returnLobby());
     document.getElementById('spec-prev')?.addEventListener('click', () => this.cycleSpec(-1));
@@ -1114,7 +1265,7 @@ export class Game {
       this.specCam = this.specCam === 'pov' ? 'chase' : 'pov';
     });
     document.getElementById('spec-join')?.addEventListener('click', () => {
-      void this.joinFight();
+      void this.startGauntlet();
     });
 
     document.querySelectorAll<HTMLButtonElement>('.tab').forEach((tab) => {
@@ -1190,64 +1341,30 @@ export class Game {
   }
 
   private tickMatch(dt: number): void {
-    if (!this.started || this.paused || this.inOnlineSession()) return;
-    if (this.phase === 'lobby' || this.phase === 'countdown' || this.phase === 'match') return;
-    const event = this.clock.tick(dt, this.localTally());
+    if (!this.started || this.paused) return;
+    if (this.phase === 'lobby' || this.phase === 'liquidated' || this.phase === 'banked') return;
+    if (this.phase === 'countdown') {
+      const cue = this.clock.countdownLabel();
+      if (cue !== this.countdownCue) {
+        this.countdownCue = cue;
+        this.audio.countdown(cue === 'LIQUIDATE!');
+      }
+    }
+    if (this.comboT > 0) this.comboT = Math.max(0, this.comboT - dt);
+    else this.combo = 0;
+    if (this.roundBannerT > 0) this.roundBannerT = Math.max(0, this.roundBannerT - dt);
+    this.tickBossPulse(dt);
+    const alive = this.bots.filter((b) => b.active && b.alive).length;
+    const waveCleared = this.phase === 'live' && this.waveKilled >= this.waveQuota && alive <= 0 && this.waveQueue.length === 0;
+    const event = this.clock.tick(dt, waveCleared, this.player.alive);
     this.syncClock();
-    if (event === 'round_end') this.awardLocalRound();
-    if (event === 'next_buy') this.beginLocalRound();
-    if (event === 'match') this.endMatch();
-    if (event === 'live') this.closeBuy();
-  }
-
-  private localTally(): RoundTally {
-    let emeraldAlive = this.mode === 'play' && this.player.alive ? 1 : 0;
-    let crimsonAlive = 0;
-    for (const bot of this.bots) {
-      if (!bot.active || !bot.alive) continue;
-      if (bot.team === 'emerald') emeraldAlive += 1;
-      else crimsonAlive += 1;
+    if (event === 'live') {
+      this.setBuyWindowVisible(false);
+      this.flashRoundBanner();
+      this.audio.setMusicMood(this.clock.round % 5 === 0 ? 'boss' : 'combat');
     }
-    return {
-      emeraldAlive,
-      crimsonAlive,
-      emeraldDamage: this.roundDamageEmerald,
-      crimsonDamage: this.roundDamageCrimson,
-    };
-  }
-
-  private awardLocalRound(): void {
-    const winner = this.clock.roundWinner;
-    const pay = (team: 'emerald' | 'crimson', cashOwner: { cash: number }) => {
-      const win = winner === team;
-      cashOwner.cash += win
-        ? this.clock.lastWinBonus
-        : team === 'emerald'
-          ? this.clock.lastLossBonusEmerald
-          : this.clock.lastLossBonusCrimson;
-    };
-    if (this.mode === 'play') pay('emerald', this.player);
-    for (const bot of this.bots) {
-      if (!bot.active) continue;
-      pay(bot.team, bot);
-    }
-  }
-
-  private beginLocalRound(): void {
-    this.roundDamageEmerald = 0;
-    this.roundDamageCrimson = 0;
-    this.hud.setBuyVisible(false);
-    if (this.mode === 'play') {
-      this.player.resetForRound(this.player.diedThisRound || !this.player.alive);
-      this.spawnLocal();
-      this.view.setWeapon(this.player.weapon);
-      this.spectating = false;
-    }
-    for (const bot of this.bots) {
-      if (!bot.active) continue;
-      bot.resetForRound(bot.diedThisRound || !bot.alive);
-      bot.spawn(this.brushes);
-    }
+    if (event === 'wave_clear') this.advanceWave();
+    if (!this.player.alive) this.showLiquidated();
   }
 
   private registerKill(
@@ -1263,81 +1380,104 @@ export class Game {
     if (typeof attacker.cash === 'number') attacker.cash += reward;
     const victimName = victim === this.player ? 'YOU' : 'name' in victim ? victim.name : 'TARGET';
     const killerName = attacker === this.player ? 'YOU' : ((attacker as { name?: string }).name ?? 'AGENT');
-    this.pushKill(killerName, victimName, weapon, headshot);
+    const kind = victim !== this.player && 'kind' in victim ? victim.kind : null;
+    const callout = killCallout(kind, victimName);
+    this.pushKill(killerName, victimName, weapon, headshot, callout.title);
     if (localAttacker) {
-      this.hud.showKill(victimName, headshot);
-      this.audio.killChime(headshot);
+      const boss = kind === 'maker';
+      this.unbanked += killScore(headshot, this.clock.multiplier, boss);
+      this.clock.score = this.unbanked;
+      this.player.heal(KILL_HEAL);
+      this.waveKilled += 1;
+      this.combo = this.comboT > 0 ? this.combo + 1 : 1;
+      this.comboT = 3.2;
+      this.spawnNextHostile();
+      this.grantXp(100 + (headshot ? 50 : 0) + this.combo * 10);
+      this.hud.showKill(victimName, headshot, kind);
+      this.audio.liquidate(kind ?? 'generic', headshot);
       this.effects.spawnPopup(this.player.pos.x, this.player.pos.y + 80, this.player.pos.z, reward, headshot, `+$${reward}`);
+      void this.bankScore(this.unbanked, false, false);
     }
-    const tally = this.localTally();
-    if (tally.emeraldAlive <= 0 || tally.crimsonAlive <= 0) this.clock.noteWipe();
   }
 
-  private endMatch(): void {
-    this.phase = 'match';
-    const winner =
-      this.scoreEmerald === this.scoreCrimson
-        ? 'DRAW'
-        : this.scoreEmerald > this.scoreCrimson
-          ? 'EMERALD VICTORY'
-          : 'CRIMSON VICTORY';
-    const rows = this.scoreRows().slice().sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-    const mvp = rows[0];
-    const shots = Math.max(1, this.player.kills);
-    const hs = this.mode === 'play' ? Math.round((this.player.headshots / shots) * 100) : 0;
-    const kd = this.player.deaths === 0 ? this.player.kills.toFixed(2) : (this.player.kills / this.player.deaths).toFixed(2);
-    this.hud.setMatchEnd(
-      true,
-      `MATCH COMPLETE — ${winner}`,
-      `${this.scoreEmerald} — ${this.scoreCrimson}`,
-      `<div>TOP LIQUIDATOR  ${mvp ? mvp.name : '—'}</div><div>K/D  ${this.mode === 'play' ? kd : '—'}</div><div>HEADSHOT  ${this.mode === 'play' ? `${hs}%` : '—'}</div>`,
+  private advanceWave(): void {
+    const cleared = this.clock.round;
+    const bonus = waveClearBonus(cleared);
+    this.player.cash += bonus;
+    this.player.heal(WAVE_HEAL);
+    this.player.armor = Math.min(100, this.player.armor + 15);
+    this.player.refillOwned();
+    this.unbanked += bonus;
+    this.grantXp(250 + this.combo * 15);
+    this.audio.waveClear();
+    const unlocked = weaponUnlockAfter(cleared);
+    if (unlocked && !this.player.owned[unlocked]) {
+      this.player.giveWeapon(unlocked);
+      this.view.setWeapon(this.player.weapon);
+      this.audio.weaponUnlock();
+    }
+    this.clock.round += 1;
+    this.clock.multiplier = 1 + (this.clock.round - 1) * 0.15;
+    this.clock.beginBuy();
+    this.syncClock();
+    this.spawnWave();
+    this.audio.setMusicMood('break');
+    const next = waveForRound(this.clock.round);
+    const gunName = unlocked ? WEAPONS[unlocked].name : '';
+    this.hud.showRoundCallout(
+      unlocked ? `WEAPON UNLOCKED — ${gunName}` : `WAVE ${cleared} CLEARED · STACK +$${bonus}`,
+      unlocked
+        ? `WAVE ${cleared} CLEARED · CASH STACK $${this.player.cash} · WAVE ${this.clock.round} INCOMING`
+        : `CASH STACK $${this.player.cash} · WAVE ${this.clock.round} INCOMING: ${next.quota} HOSTILES`,
+      unlocked ? 3.4 : 2.6,
     );
-    this.hud.setMenuVisible(false);
-    if (document.pointerLockElement) document.exitPointerLock();
-    this.syncMobileUi();
+    void this.bankScore(this.unbanked, false, false);
   }
 
-  private openBuy(): void {
-    if (this.phase !== 'buy' || this.mode !== 'play' || !this.player.alive) return;
-    if (!inBuyZone('emerald', this.player.pos.z) && !this.inOnlineSession()) return;
-    if (this.inOnlineSession()) {
-      const local = this.lastSnap?.fighters.find((f) => f.id === this.localSlot);
-      if (!local || !inBuyZone(local.team, local.z)) return;
+  private grantXp(amount: number): void {
+    const result = applyXp(this.runLevel, this.runXp, amount);
+    this.runLevel = result.level;
+    this.runXp = result.xp;
+    if (this.profile) {
+      this.profile.stats.level = this.runLevel;
+      this.profile.stats.xp = this.runXp;
+      this.profile.stats.liquidations += 0;
     }
-    this.paused = false;
-    this.hud.setMenuVisible(false);
-    this.hud.setBuyVisible(true);
-    this.refreshShop();
-    if (document.pointerLockElement) document.exitPointerLock();
+    localStorage.setItem('liquidated.xp', JSON.stringify({ level: this.runLevel, xp: this.runXp }));
+    if (result.leveled) {
+      this.audio.levelUp();
+      this.hud.showRoundCallout(`LEVEL ${this.runLevel} · ${rankForLevel(this.runLevel)}`, 'NEW RANK PROGRESS');
+    }
   }
 
-  private closeBuy(): void {
-    this.hud.setBuyVisible(false);
-    if (!this.mobile && this.started && this.phase !== 'match' && this.mode === 'play') this.input.requestLock();
-    this.syncMobileUi();
+  private flashRoundBanner(): void {
+    this.roundBannerT = 2.5;
+    const boss = this.clock.round % 5 === 0;
+    const title = boss ? `WAVE ${this.clock.round} — BOSS WAVE: THE MARKET MAKER` : `WAVE ${this.clock.round} — ${this.waveQuota} HOSTILES`;
+    this.hud.showRoundCallout(title, 'ELIMINATE ALL TARGETS');
   }
 
-  private refreshShop(): void {
-    const items = [
-      { id: 'pistol', label: 'P-12 Sidearm', price: WEAPONS.pistol.price, owned: this.player.secondary === 'pistol' && this.player.owned.pistol },
-      { id: 'deagle', label: 'D-50 Heavy', price: WEAPONS.deagle.price, owned: this.player.secondary === 'deagle' },
-      { id: 'smg', label: 'K-9 SMG', price: WEAPONS.smg.price, owned: this.player.primary === 'smg' },
-      { id: 'rifle', label: 'V-47 Rifle', price: WEAPONS.rifle.price, owned: this.player.primary === 'rifle' },
-      { id: 'm4', label: 'M4-S Tactical', price: WEAPONS.m4.price, owned: this.player.primary === 'm4' },
-    ];
-    this.hud.fillShop(`$${this.player.cash}`, items, (id) => this.buyItem(id));
-  }
-
-  private buyItem(id: string): void {
-    const wid = id as WeaponId;
-    if (!WEAPONS[wid] || this.phase !== 'buy') return;
-    if (this.inOnlineSession()) {
-      this.net.send({ type: 'buy', weapon: wid });
+  private tickBossPulse(dt: number): void {
+    if (this.phase !== 'live' || !this.player.alive) return;
+    const maker = this.bots.find((b) => b.active && b.alive && b.kind === 'maker');
+    if (!maker) return;
+    if (maker.aoe > 0) {
+      maker.aoe = Math.max(0, maker.aoe - dt);
+      if (maker.aoe <= 0) {
+        const dx = this.player.pos.x - maker.pos.x;
+        const dz = this.player.pos.z - maker.pos.z;
+        if (dx * dx + dz * dz < 220 * 220) {
+          this.player.applyDamage(BOSS_SHOCKWAVE, maker.pos.x, maker.pos.z);
+          this.audio.hurt(false);
+          this.shake = 1.4;
+        }
+      }
       return;
     }
-    if (!this.player.buyWeapon(wid)) return;
-    this.view.setWeapon(this.player.weapon);
-    this.refreshShop();
+    this.makerPulse += dt;
+    if (this.makerPulse < 4.2) return;
+    this.makerPulse = 0;
+    maker.aoe = 0.8;
   }
 
   private tickSpectatorInput(): void {
@@ -1554,16 +1694,17 @@ export class Game {
       const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
       this.token = auth.token;
       this.wallet = signed.wallet;
-      this.net.send({ type: 'auth', token: this.token });
+      this.profile = null;
       sessionStorage.removeItem('liquidated.guestToken');
       localStorage.setItem('liquidated.token', this.token);
       localStorage.setItem('liquidated.wallet', this.wallet);
+      this.refreshLobbyMeta();
       if (auth.profile) {
         this.applyProfile(auth.profile as PlayerProfile);
         this.enterLobbyFromAuth();
       } else {
-        document.getElementById('creator')?.classList.remove('hidden');
-        this.refreshLoadoutPreview();
+        this.profile = null;
+        this.showCreator();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
@@ -1574,7 +1715,11 @@ export class Game {
   }
 
   private applyProfile(profile: PlayerProfile): void {
+    profile.stats.level = profile.stats.level ?? 1;
+    profile.stats.xp = profile.stats.xp ?? 0;
     this.profile = profile;
+    this.runLevel = profile.stats.level;
+    this.runXp = profile.stats.xp;
     this.cosmetics = { visor: profile.visor, armor: profile.armor, headgear: profile.headgear };
     this.accent = VISOR_COLORS[profile.visor];
     this.syncLoadoutUi();
@@ -1619,23 +1764,6 @@ export class Game {
     this.enterLobbyFromAuth();
   }
 
-  private async joinFight(): Promise<void> {
-    const ready = await this.ensureOnlineReady();
-    if (!ready) return;
-    if (!this.net.connected) {
-      window.alert('Arena server is offline. Use DEMO for a 1v1 against a lane bot.');
-      return;
-    }
-    this.demoMatch = false;
-    this.net.send({ type: 'auth', token: this.token });
-    this.net.send(this.joinPayload());
-  }
-
-  private async ensureOnlineReady(): Promise<boolean> {
-    if (this.token && this.profile) return true;
-    return this.loginGuest();
-  }
-
   private async loginGuest(): Promise<boolean> {
     try {
       const res = await fetch(`${apiBase()}/auth/guest`, {
@@ -1654,7 +1782,6 @@ export class Game {
       localStorage.removeItem('liquidated.token');
       localStorage.removeItem('liquidated.wallet');
       this.applyProfile(data.profile);
-      if (this.net.connected) this.net.send({ type: 'auth', token: this.token });
       return true;
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Could not start a guest session');
@@ -1663,415 +1790,13 @@ export class Game {
   }
 
   private spectateLive(): void {
-    if (!this.net.connected) {
-      this.startSpectate();
-      return;
-    }
-    this.net.send({ type: 'spectate' });
-    this.beginOnline(true);
-  }
-
-  private beginOnline(spectate: boolean): void {
-    this.started = true;
-    this.paused = false;
-    this.mode = spectate ? 'spectate' : 'play';
-    this.spectating = spectate;
-    this.phase = spectate ? 'live' : 'lobby';
-    this.enteredLive = spectate;
-    this.needSpawnSync = !spectate;
-    this.hud.setMenuVisible(false);
-    this.hud.setMatchEnd(false, '', '');
-    this.audio.unlock();
-    if (!spectate) {
-      this.player.pistolStart(this.accent);
-      this.view.setWeapon(this.player.weapon);
-      this.syncLocalFromSnap();
-    }
-    this.syncPrematchUi();
-    this.syncMobileUi();
-  }
-
-  private inPrematch(): boolean {
-    if (!this.inOnlineSession() || this.mode !== 'play' || this.queued) return false;
-    const phase = this.lastSnap?.phase ?? this.phase;
-    return phase === 'lobby' || phase === 'countdown';
-  }
-
-  private localTeam(): 'emerald' | 'crimson' {
-    const local = this.lastSnap?.fighters.find((f) => f.id === this.localSlot)
-      ?? this.lastSnap?.lobby.find((p) => p.slot === this.localSlot);
-    if (local) return local.team;
-    return this.localSlot >= 3 ? 'crimson' : 'emerald';
+    void this.startGauntlet();
   }
 
   private inOnlineSession(): boolean {
-    if (!this.net.connected || !this.started) return false;
-    if (this.mode === 'spectate') return true;
-    return this.mode === 'play' && (this.localSlot >= 0 || this.queued);
+    return false;
   }
 
-  private currentSlot(): 1 | 2 | 3 {
-    if (this.player.weapon === 'knife') return 3;
-    if (this.player.weapon === this.player.secondary) return 2;
-    return 1;
-  }
-
-  private syncLocalFromSnap(): void {
-    const local = this.lastSnap?.fighters.find((f) => f.id === this.localSlot);
-    if (!local) return;
-    this.player.spawn(local.x, local.y, local.z, this.brushes);
-    this.player.yaw = local.yaw;
-    this.player.pitch = local.pitch;
-    this.needSpawnSync = false;
-  }
-
-  private tickOnline(dt: number): void {
-    this.tickSpectatorInput();
-    if (this.input.debugToggle) this.hud.showDebug = !this.hud.showDebug;
-    if (this.input.reloadPressed) this.netReload = true;
-
-    if (this.mode === 'play' && !this.player.alive) {
-      this.player.deathTime += dt;
-      this.player.prevPos.x = this.player.pos.x;
-      this.player.prevPos.y = this.player.pos.y;
-      this.player.prevPos.z = this.player.pos.z;
-      this.player.punchP = 0;
-      this.player.punchY = 0;
-      this.spectating = true;
-      return;
-    }
-
-    if (this.mode !== 'play' || this.queued || this.localSlot < 0) return;
-
-    const playing =
-      this.started &&
-      this.mode === 'play' &&
-      (this.input.pointerLocked || this.mobile) &&
-      !(this.mobile && isPortrait());
-
-    if (playing && !this.paused && (this.phase === 'live' || this.phase === 'buy') && !this.spectating) {
-      const adsTarget = this.input.adsDown && this.player.weapon !== 'knife' && this.player.state.reload <= 0 ? 1 : 0;
-      this.player.ads = damp(this.player.ads, adsTarget, 14, dt);
-      if (this.input.weaponSlot === 1) {
-        const id = this.player.slotWeapon(1);
-        if (id) this.switchWeapon(id);
-      }
-      if (this.input.weaponSlot === 2) this.switchWeapon(this.player.secondary);
-      if (this.input.weaponSlot === 3) this.switchWeapon('knife');
-      if (this.input.buyPressed) this.openBuy();
-      if (this.phase === 'buy') {
-        this.player.tickMove(dt, 0, 0, false, false, false, this.brushes, _forward, _right, this.mobile, 1);
-        this.player.tickWeapons(dt, this.simTime);
-      } else {
-      if (this.input.reloadPressed) this.player.reloadQueued = true;
-      if (this.player.reloadQueued && this.player.tryReload()) {
-        this.audio.reloadClick(0);
-        this.reloadStage = 1;
-        this.view.setReload(1);
-      } else if (
-        this.player.reloadQueued &&
-        (this.player.weapon === 'knife' ||
-          this.player.state.mag >= this.player.def.magSize ||
-          this.player.state.reserve <= 0)
-      ) {
-        this.player.reloadQueued = false;
-      }
-
-      if (this.mobile && this.player.onGround && this.input.touchBrake) {
-        this.player.vel.x = 0;
-        this.player.vel.z = 0;
-        this.input.touchBrake = false;
-      }
-      const axis = this.input.axis();
-      const moveMag = Math.hypot(axis.x, axis.z);
-      const wishX = this.mobile && moveMag > 1e-4 ? axis.x / moveMag : axis.x;
-      const wishZ = this.mobile && moveMag > 1e-4 ? axis.z / moveMag : axis.z;
-      const speedScale = this.mobile ? (moveMag > 0 ? (this.input.touchWalk ? Math.min(1, moveMag / 0.2) : 1) : 0) : 1;
-      this.player.tickMove(
-        dt,
-        wishX,
-        wishZ,
-        this.mobile ? false : this.input.walking,
-        this.input.crouching,
-        this.input.jumpHeld,
-        this.brushes,
-        _forward,
-        _right,
-        this.mobile,
-        speedScale,
-      );
-      if (this.mobile && this.player.onGround && axis.x === 0 && axis.z === 0) {
-        this.player.vel.x = 0;
-        this.player.vel.z = 0;
-      }
-      if (!this.input.walking && this.player.onGround && this.player.stepDistance > 78 && this.player.speed > 40) {
-        this.player.stepDistance = 0;
-        this.audio.footstep(this.player.pos.x, this.player.pos.y, this.player.pos.z, true, this.player.footLeft);
-        this.player.footLeft = !this.player.footLeft;
-      }
-      this.player.tickWeapons(dt, this.simTime);
-      this.applyAutoFire();
-      this.handleFire();
-      if (this.player.state.reload > 0) {
-        const t = this.player.state.reload / this.player.def.reloadTime;
-        this.view.setReload(t);
-        const elapsed = 1 - t;
-        if (this.reloadStage === 1 && elapsed >= 0.28) {
-          this.audio.reloadClick(1);
-          this.reloadStage = 2;
-        }
-        if (this.reloadStage === 2 && elapsed >= 0.58) {
-          this.audio.reloadClick(2);
-          this.reloadStage = 3;
-        }
-        if (this.player.state.reload < dt * 2) {
-          this.audio.reloadClick(3);
-          this.reloadStage = 0;
-        }
-      } else {
-        this.view.setReload(0);
-        this.reloadStage = 0;
-      }
-      }
-    } else if (this.mode === 'play') {
-      this.player.ads = damp(this.player.ads, 0, 14, dt);
-      this.player.tickWeapons(dt, this.simTime);
-    }
-  }
-
-  private flushOnlineInput(): void {
-    if (!this.inOnlineSession() || this.mode !== 'play' || this.queued || this.localSlot < 0 || this.inPrematch()) return;
-    const playing =
-      this.started &&
-      (this.input.pointerLocked || this.mobile) &&
-      !this.paused &&
-      this.player.alive &&
-      !this.spectating &&
-      (this.phase === 'live' || this.phase === 'buy') &&
-      !(this.mobile && isPortrait());
-    const axis = playing && this.phase === 'live' ? this.input.axis() : _zeroAxis;
-    const moveMag = Math.hypot(axis.x, axis.z);
-    const wishX = this.mobile && moveMag > 1e-4 ? axis.x / moveMag : axis.x;
-    const wishZ = this.mobile && moveMag > 1e-4 ? axis.z / moveMag : axis.z;
-    this.inputSeq += 1;
-    this.net.send({
-      type: 'input',
-      seq: this.inputSeq,
-      mx: wishX,
-      mz: wishZ,
-      yaw: this.player.yaw,
-      pitch: this.player.pitch,
-      fire: playing && this.phase === 'live' && this.input.fireDown,
-      ads: playing && this.phase === 'live' && this.input.adsDown,
-      jump: playing && this.phase === 'live' && this.input.jumpHeld,
-      crouch: playing && this.phase === 'live' && this.input.crouching,
-      reload: playing && this.phase === 'live' && (this.netReload || this.player.reloadQueued || this.input.reloadPressed),
-      walk: playing && (this.mobile ? false : this.input.walking),
-      slot: this.currentSlot(),
-      mobile: this.mobile,
-    });
-    this.netReload = false;
-  }
-
-  private onNet(msg: ServerMsg): void {
-    if (msg.type === 'joined') {
-      const wasQueued = this.queued;
-      const firstJoin = !this.started;
-      this.localSlot = msg.slot;
-      this.queued = msg.queued;
-      document.getElementById('queue-hint')?.classList.toggle('hidden', !msg.queued);
-      if (firstJoin || wasQueued !== msg.queued) this.beginOnline(msg.queued);
-      return;
-    }
-    if (msg.type === 'chat') {
-      this.chatLines.push(msg);
-      if (this.chatLines.length > 40) this.chatLines.shift();
-      this.syncPrematchUi();
-      return;
-    }
-    if (msg.type === 'snapshot') {
-      this.lastSnap = msg;
-      if (this.queued && (msg.phase === 'lobby' || msg.phase === 'countdown') && this.token) {
-        const now = performance.now();
-        if (now - this.lastQueueJoin > 1000) {
-          this.lastQueueJoin = now;
-          this.net.send(this.joinPayload());
-        }
-      }
-      if (this.inOnlineSession()) {
-        this.snaps.push(msg);
-        this.applyAuthoritative(msg);
-      }
-      if (this.mode === 'lobby') this.refreshLobbyMeta();
-    }
-  }
-
-  private applyAuthoritative(snap: SnapshotMsg): void {
-    this.phaseTime = snap.phaseTime;
-    this.scoreEmerald = snap.scoreEmerald;
-    this.scoreCrimson = snap.scoreCrimson;
-    if (this.started) this.phase = snap.phase;
-    this.clock.phase = snap.phase;
-    this.clock.phaseTime = snap.phaseTime;
-    this.clock.round = snap.round || 1;
-    this.clock.scoreEmerald = snap.scoreEmerald;
-    this.clock.scoreCrimson = snap.scoreCrimson;
-    this.clock.banner = snap.banner;
-    const liveNow = snap.phase === 'buy' || snap.phase === 'live' || snap.phase === 'round_end' || snap.phase === 'match';
-    if (liveNow && !this.enteredLive && this.mode === 'play' && !this.queued) {
-      this.enteredLive = true;
-      this.needSpawnSync = true;
-      this.player.pistolStart(this.accent);
-      this.view.setWeapon(this.player.weapon);
-      this.syncLocalFromSnap();
-      this.hud.setMatchEnd(false, '', '');
-      if (!this.mobile) this.input.requestLock();
-    }
-    if (!liveNow) this.enteredLive = false;
-    if (snap.phase !== 'match') this.hud.setMatchEnd(false, '', '');
-    for (const bot of this.bots) bot.active = false;
-    for (const fighter of snap.fighters) {
-      const bot = this.bots[fighter.id];
-      if (!bot) continue;
-      bot.active = true;
-      bot.name = fighter.name;
-      bot.team = fighter.team;
-      bot.health = fighter.health;
-      bot.armor = fighter.armor;
-      bot.alive = fighter.alive;
-      bot.weapon = fighter.weapon;
-      bot.kills = fighter.kills;
-      bot.deaths = fighter.deaths;
-      bot.headshots = fighter.headshots;
-      bot.cash = fighter.cash;
-      bot.primary = fighter.primary;
-      bot.secondary = fighter.secondary;
-      this.renderer.setFighterLook(fighter.id, fighter.team === 'emerald', fighter.cosmetics, fighter.weapon);
-    }
-    const local = snap.fighters.find((f) => f.id === this.localSlot);
-    if (local && this.mode === 'play' && !this.queued) {
-      const wasAlive = this.player.alive;
-      this.player.health = local.health;
-      this.player.armor = local.armor;
-      this.player.alive = local.alive;
-      this.player.kills = local.kills;
-      this.player.deaths = local.deaths;
-      this.player.headshots = local.headshots;
-      this.player.cash = local.cash;
-      this.player.isDead = !local.alive;
-      if (local.primary) this.player.primary = local.primary;
-      this.player.secondary = local.secondary;
-      this.player.owned.pistol = local.secondary === 'pistol' || local.weapon === 'pistol' || !local.primary;
-      this.player.owned.deagle = local.secondary === 'deagle';
-      this.player.owned.smg = local.primary === 'smg';
-      this.player.owned.rifle = local.primary === 'rifle';
-      this.player.owned.m4 = local.primary === 'm4';
-      if (this.player.weapon !== local.weapon && this.player.owned[local.weapon]) {
-        this.player.weapon = local.weapon;
-        this.view.setWeapon(local.weapon);
-      }
-      const held = this.player.weapons[local.weapon];
-      if (held) {
-        const predicting = held.reload > 0 || held.cooldown > 0.02;
-        if (!predicting) {
-          held.mag = local.mag;
-          held.reserve = local.reserve;
-          held.reload = local.reload;
-        } else if (local.reload > 0 && held.reload <= 0) {
-          held.reload = local.reload;
-        }
-      }
-      const dx = local.x - this.player.pos.x;
-      const dz = local.z - this.player.pos.z;
-      const err = Math.hypot(dx, dz);
-      if (this.needSpawnSync || !local.alive || (!wasAlive && local.alive) || err > 96) {
-        this.player.pos.x = local.x;
-        this.player.pos.y = local.y;
-        this.player.pos.z = local.z;
-        this.player.prevPos.x = local.x;
-        this.player.prevPos.y = local.y;
-        this.player.prevPos.z = local.z;
-        this.player.vel.x = local.vx;
-        this.player.vel.y = local.vy;
-        this.player.vel.z = local.vz;
-        this.needSpawnSync = false;
-      }
-      if (!local.alive) this.spectating = true;
-      else if (this.mode === 'play') this.spectating = false;
-    }
-    for (const ev of snap.events) {
-      if (ev.kind === 'shot') {
-        const localShot = ev.id === this.localSlot && this.mode === 'play' && !this.spectating;
-        if (!localShot) {
-          const fighter = this.lastSnap?.fighters.find((f) => f.id === ev.id);
-          const yaw = fighter?.yaw ?? 0;
-          const rx = Math.cos(yaw);
-          const rz = -Math.sin(yaw);
-          const fx = -Math.sin(yaw);
-          const fz = -Math.cos(yaw);
-          const sx = ev.ox + rx * 10 + fx * 28;
-          const sy = ev.oy - 6;
-          const sz = ev.oz + rz * 10 + fz * 28;
-          this.effects.spawnTracer(sx, sy, sz, ev.tx, ev.ty, ev.tz);
-          this.audio.gunshot(ev.ox, ev.oy, ev.oz, ev.weapon, false);
-        }
-      } else if (ev.kind === 'kill') {
-        this.pushKill(ev.killer, ev.victim, ev.weapon, ev.headshot);
-        const local = snap.fighters.find((f) => f.id === this.localSlot);
-        if (local && ev.killer === local.name) {
-          const reward = killReward(ev.headshot);
-          this.hud.showKill(ev.victim, ev.headshot);
-          this.audio.killChime(ev.headshot);
-          this.effects.spawnPopup(this.player.pos.x, this.player.pos.y + 80, this.player.pos.z, reward, ev.headshot, `+$${reward}`);
-        }
-      } else if (ev.kind === 'hit' && ev.attacker === this.localSlot) {
-        this.hud.flashHit(ev.killed, ev.headshot);
-      }
-    }
-    if (snap.phase === 'match' && this.started && !this.matchBanner) {
-      this.matchBanner = true;
-      this.endMatch();
-    }
-    if (snap.phase === 'buy' || snap.phase === 'live') this.matchBanner = false;
-  }
-
-  private applyInterpolated(): void {
-    const snap = this.snaps.sample();
-    if (!snap) return;
-    for (const fighter of snap.fighters) {
-      const bot = this.bots[fighter.id];
-      if (!bot) continue;
-      bot.prevPos.x = bot.pos.x;
-      bot.prevPos.y = bot.pos.y;
-      bot.prevPos.z = bot.pos.z;
-      bot.pos.x = fighter.x;
-      bot.pos.y = fighter.y;
-      bot.pos.z = fighter.z;
-      bot.yaw = fighter.yaw;
-      bot.pitch = fighter.pitch;
-      bot.vel.x = fighter.vx;
-      bot.vel.y = fighter.vy;
-      bot.vel.z = fighter.vz;
-      bot.onGround = fighter.onGround;
-      bot.height = fighter.height;
-      bot.alive = fighter.alive;
-    }
-  }
-
-  private onNetStatus(connected: boolean): void {
-    this.refreshLobbyMeta();
-    if (!connected) return;
-    if (this.token) this.net.send({ type: 'auth', token: this.token });
-    if (this.started && this.profile && (this.mode === 'play' || this.queued)) {
-      this.net.send(this.joinPayload());
-      return;
-    }
-    if (this.started && this.mode === 'spectate') {
-      this.net.send({ type: 'spectate' });
-      return;
-    }
-    this.net.send({ type: 'spectate' });
-  }
 
   private async restoreSession(): Promise<void> {
     const guestToken = sessionStorage.getItem('liquidated.guestToken') ?? '';
@@ -2084,25 +1809,16 @@ export class Game {
       if (!res.ok) return;
       this.token = token;
       this.wallet = data.profile?.wallet || wallet;
-      if (this.net.connected) this.net.send({ type: 'auth', token });
       if (data.profile) {
         this.applyProfile(data.profile);
         if (!this.started) this.enterLobbyFromAuth();
+      } else if (this.wallet && !this.wallet.startsWith('guest_')) {
+        this.profile = null;
+        this.showCreator();
       }
     } catch {
       /* offline fallback keeps the local menu playable */
     }
-  }
-
-  private joinPayload(): Record<string, string> {
-    return {
-      type: 'join',
-      primary: this.primary,
-      secondary: this.secondary,
-      visor: this.cosmetics.visor,
-      armor: this.cosmetics.armor,
-      headgear: this.cosmetics.headgear,
-    };
   }
 
   private refreshLoadoutPreview(): void {
@@ -2181,19 +1897,8 @@ export class Game {
   }
 
   private refreshLobbyMeta(): void {
-    const snap = this.lastSnap;
-    const online = snap?.online ?? 0;
-    const humans = snap?.humans ?? 0;
-    const scoreE = snap?.scoreEmerald ?? 0;
-    const scoreC = snap?.scoreCrimson ?? 0;
-    const onlineEl = document.getElementById('status-online');
-    const scoreEl = document.getElementById('status-score');
-    const slotsEl = document.getElementById('status-slots');
     const liveEl = document.getElementById('status-live-text');
-    if (onlineEl) onlineEl.textContent = `PLAYERS ONLINE ${online}`;
-    if (scoreEl) scoreEl.textContent = `EMERALD ${scoreE} — ${scoreC} CRIMSON`;
-    if (slotsEl) slotsEl.textContent = `${humans} / 6 FIGHTERS IN ARENA`;
-    if (liveEl) liveEl.textContent = `${online} ONLINE · ${humans}/6 IN ARENA · ${scoreE} - ${scoreC}`;
+    if (liveEl) liveEl.textContent = `LV ${this.profile?.stats.level ?? this.runLevel} · ${rankForLevel(this.profile?.stats.level ?? this.runLevel)} · ${this.profile?.stats.xp ?? this.runXp}/${xpToNext(this.profile?.stats.level ?? this.runLevel)} XP`;
     const card = document.getElementById('player-card');
     const callsign = document.getElementById('player-callsign');
     const wallet = document.getElementById('player-wallet');
@@ -2221,6 +1926,17 @@ export class Game {
       connect?.classList.add('hidden');
       guestBtn?.classList.add('hidden');
       dev?.classList.add('hidden');
+    } else if (this.needsAccount()) {
+      if (callsign) callsign.textContent = 'NEW AGENT';
+      if (liq) liq.textContent = '—';
+      if (kdEl) kdEl.textContent = '—';
+      if (wins) wins.textContent = '—';
+      if (wallet) wallet.textContent = truncateWallet(this.wallet);
+      if (pillName) pillName.textContent = 'CREATE ACCOUNT';
+      pill?.classList.remove('hidden');
+      connect?.classList.add('hidden');
+      guestBtn?.classList.add('hidden');
+      dev?.classList.add('hidden');
     } else {
       if (callsign) callsign.textContent = 'GUEST';
       if (liq) liq.textContent = '0';
@@ -2230,8 +1946,8 @@ export class Game {
       connect?.classList.remove('hidden');
       guestBtn?.classList.remove('hidden');
     }
-    const join = document.getElementById('play-tdm') as HTMLButtonElement | null;
-    if (join) join.disabled = false;
+    const demo = document.getElementById('demo-tdm') as HTMLButtonElement | null;
+    if (demo) demo.disabled = this.needsAccount();
   }
 
   private exposeDebug(): void {
@@ -2251,8 +1967,13 @@ export class Game {
         tickRate: game.tickRate,
         weapon: game.player.weapon,
         mag: game.player.state.mag,
+        reserve: game.player.state.reserve,
+        reloading: game.player.state.reload > 0,
         cash: game.player.cash,
-        ping: game.net.pingMs,
+        owned: Object.entries(game.player.owned).filter(([, on]) => on).map(([id]) => id),
+        primary: game.player.primary,
+        secondary: game.player.secondary,
+        ping: 0,
         phase: game.phase,
         phaseTime: game.phaseTime,
         scoreYou: game.scoreEmerald,
@@ -2266,6 +1987,11 @@ export class Game {
         pixelRatio: game.renderer.renderer.getPixelRatio(),
         shadows: game.renderer.renderer.shadowMap.enabled,
         localSlot: game.localSlot,
+        unbanked: game.unbanked,
+        multiplier: game.clock.multiplier,
+        wave: game.waveLabel,
+        paused: game.paused,
+        round: game.clock.round,
         lastTracer: game.lastTracer,
         cam: { x: game.renderer.camera.position.x, y: game.renderer.camera.position.y, z: game.renderer.camera.position.z },
         muzzleNdc: (() => {
@@ -2281,19 +2007,45 @@ export class Game {
         bots: game.bots.map((b) => ({
           id: b.id,
           x: b.pos.x,
+          y: b.pos.y,
           z: b.pos.z,
+          onGround: b.onGround,
           alive: b.alive,
           active: b.active,
           team: b.team,
           state: b.state,
           lane: b.lane,
           speed: Math.hypot(b.vel.x, b.vel.z),
+          kind: b.kind,
         })),
       }),
+      start: () => game.startGauntlet(),
+      skipBuy: () => {
+        game.clock.beginLive();
+        game.syncClock();
+        game.setBuyWindowVisible(false);
+      },
+      clearWave: () => {
+        for (let guard = 0; guard < 64 && (game.waveQueue.length > 0 || game.bots.some((b) => b.active && b.alive)); guard++) {
+          const bot = game.bots.find((b) => b.active && b.alive);
+          if (!bot) {
+            game.spawnNextHostile();
+            continue;
+          }
+          bot.applyDamage(9999, 0, 1);
+          game.registerKill(game.player, bot, 'P-12', false, true);
+        }
+      },
+      killPlayer: () => game.player.applyDamage(9999, 0, 1),
+      hurt: (n = 12) => game.player.applyDamage(n, 0, 1),
+      killOne: () => {
+        const bot = game.bots.find((b) => b.active && b.alive);
+        if (bot) {
+          bot.applyDamage(9999, 0, 1);
+          game.registerKill(game.player, bot, 'P-12', false, true);
+        }
+      },
     };
   }
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
-}

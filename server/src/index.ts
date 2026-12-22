@@ -2,12 +2,9 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { decodeBinaryMessage, encodePong, encodeSnapshot, isBinaryPayload } from '../../src/net/binary.ts';
-import type { ArmorId, Cosmetics, HeadgearId, InputMsg, VisorId } from '../../src/net/protocol.ts';
+import type { ArmorId, Cosmetics, HeadgearId, VisorId } from '../../src/net/protocol.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
-import { callsignTaken, createGuestProfile, getProfile, saveProfile } from './db.ts';
-import { ArenaSim } from './sim.ts';
+import { addStats, callsignTaken, createGuestProfile, getProfile, listLeaderboard, saveLeaderboard, saveProfile } from './db.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'dist');
@@ -17,21 +14,13 @@ const MIME: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.map': 'application/json',
   '.woff2': 'font/woff2',
 };
-const arena = new ArenaSim();
-
-interface Client {
-  ws: WebSocket;
-  wallet: string | null;
-  spectating: boolean;
-  slot: number;
-}
-
-const clients = new Set<Client>();
 
 function cors(res: ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -78,7 +67,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   try {
     if (req.method === 'GET' && url.pathname === '/health') {
-      json(res, 200, { ok: true, online: clients.size, humans: arena.humans() });
+      json(res, 200, { ok: true });
       return;
     }
     if (req.method === 'GET' && url.pathname === '/auth/nonce') {
@@ -152,9 +141,45 @@ const server = createServer(async (req, res) => {
         wallet,
         callsign,
         ...cosmetics,
-        stats: existing?.stats ?? { liquidations: 0, deaths: 0, headshots: 0, wins: 0, matches: 0 },
+        stats: existing?.stats ?? { liquidations: 0, deaths: 0, headshots: 0, wins: 0, matches: 0, xp: 0, level: 1 },
       });
       json(res, 200, { profile });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/leaderboard') {
+      json(res, 200, { rows: listLeaderboard() });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/leaderboard') {
+      const body = await readBody(req);
+      const wallet = walletFromToken(String(body.token ?? ''));
+      if (!wallet) {
+        json(res, 401, { error: 'Login required' });
+        return;
+      }
+      const profile = getProfile(wallet);
+      if (!profile || wallet.startsWith('guest_')) {
+        json(res, 200, { rows: listLeaderboard() });
+        return;
+      }
+      const score = Math.max(0, Math.floor(Number(body.score ?? 0)));
+      saveLeaderboard(profile.callsign, score);
+      if (body.final) {
+        addStats(wallet, {
+          liquidations: Number(body.liquidations ?? 0),
+          headshots: Number(body.headshots ?? 0),
+          wins: body.win ? 1 : 0,
+          matches: 1,
+          deaths: body.win ? 0 : 1,
+        });
+      }
+      const live = getProfile(wallet);
+      if (live) {
+        live.stats.xp = Math.max(live.stats.xp ?? 0, Number(body.xp ?? 0));
+        live.stats.level = Math.max(live.stats.level ?? 1, Number(body.level ?? 1));
+        saveProfile(live);
+      }
+      json(res, 200, { rows: listLeaderboard() });
       return;
     }
     if (serveStatic(url.pathname, res)) return;
@@ -164,150 +189,22 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const wss = new WebSocketServer({ server });
-
-function enableNoDelay(ws: WebSocket): void {
-  const sock = (ws as unknown as { _socket?: { setNoDelay?: (v: boolean) => void } })._socket;
-  sock?.setNoDelay?.(true);
-}
-
-function rawBytes(raw: RawData): Uint8Array | null {
-  if (typeof raw === 'string') return null;
-  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
-  if (Array.isArray(raw)) return Buffer.concat(raw);
-  return raw as Buffer;
-}
-
-wss.on('connection', (ws) => {
-  enableNoDelay(ws);
-  const client: Client = { ws, wallet: null, spectating: true, slot: -1 };
-  clients.add(client);
-  ws.send(JSON.stringify({ type: 'welcome', online: clients.size }));
-  ws.on('message', (raw) => {
-    try {
-      const bytes = rawBytes(raw);
-      if (bytes && isBinaryPayload(bytes)) {
-        const decoded = decodeBinaryMessage(bytes);
-        if (!decoded) return;
-        if (decoded.kind === 'ping') {
-          ws.send(encodePong(decoded.clientTime));
-          return;
-        }
-        if (decoded.kind === 'input' && client.wallet) {
-          arena.setInput(client.wallet, decoded.input);
-        }
-        return;
-      }
-      const msg = JSON.parse(String(raw)) as Record<string, unknown>;
-      if (msg.type === 'spectate') {
-        client.spectating = true;
-        return;
-      }
-      if (msg.type === 'auth') {
-        const wallet = walletFromToken(String(msg.token ?? ''));
-        if (!wallet) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Login required' }));
-          return;
-        }
-        client.wallet = wallet;
-        return;
-      }
-      if (msg.type === 'join') {
-        if (!client.wallet) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Login required' }));
-          return;
-        }
-        const profile = getProfile(client.wallet);
-        if (!profile) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Create a character first' }));
-          return;
-        }
-        const primary = (msg.primary as InputMsg extends never ? never : string) || 'rifle';
-        const secondary = String(msg.secondary ?? 'pistol');
-        const picked = parseCosmetics(msg);
-        const cosmetics = picked ?? { visor: profile.visor, armor: profile.armor, headgear: profile.headgear };
-        if (picked) saveProfile({ ...profile, ...picked });
-        const result = arena.join(
-          client.wallet,
-          profile.callsign,
-          cosmetics,
-          primary === 'smg' || primary === 'm4' || primary === 'rifle' ? primary : 'rifle',
-          secondary === 'deagle' ? 'deagle' : 'pistol',
-        );
-        client.spectating = result.queued;
-        client.slot = result.slot;
-        ws.send(JSON.stringify({ type: 'joined', slot: result.slot, queued: result.queued }));
-        return;
-      }
-      if (msg.type === 'leave') {
-        if (client.wallet) arena.leave(client.wallet);
-        client.spectating = true;
-        return;
-      }
-      if (msg.type === 'input' && client.wallet) {
-        arena.setInput(client.wallet, msg as unknown as InputMsg);
-      }
-      if (msg.type === 'buy' && client.wallet) {
-        arena.buy(client.wallet, String(msg.weapon ?? ''));
-      }
-      if (msg.type === 'rematch' && client.wallet) {
-        arena.rematch();
-      }
-      if (msg.type === 'chat' && client.wallet) {
-        const profile = getProfile(client.wallet);
-        const text = String(msg.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-        if (!profile || !text) return;
-        const payload = JSON.stringify({
-          type: 'chat',
-          name: profile.callsign,
-          team: arena.teamOf(client.wallet) ?? 'emerald',
-          text,
-          t: Date.now(),
-        });
-        for (const other of clients) {
-          if (other.ws.readyState === 1) other.ws.send(payload);
-        }
-      }
-    } catch {
-      ws.send(JSON.stringify({ type: 'error', message: 'Bad message' }));
-    }
-  });
-  ws.on('close', () => {
-    if (client.wallet) arena.leave(client.wallet);
-    clients.delete(client);
-  });
+server.listen(PORT, () => {
+  console.log(`LIQUIDATED ledger listening on ${PORT}`);
 });
-
-setInterval(() => {
-  arena.tick();
-  const snap = arena.snapshot(clients.size);
-  const payload = encodeSnapshot(snap);
-  for (const client of clients) {
-    if (client.ws.readyState !== 1) continue;
-    if (client.wallet && !client.spectating) {
-      const slot = arena.slotOf(client.wallet);
-      if (slot >= 0 && slot !== client.slot) {
-        client.slot = slot;
-        client.ws.send(JSON.stringify({ type: 'joined', slot, queued: false }));
-      }
-    }
-    client.ws.send(payload);
-  }
-}, 1000 / 40);
 
 function serveStatic(pathname: string, res: ServerResponse): boolean {
   if (!existsSync(DIST)) return false;
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '').replace(/^\/+/, '');
-  let file = join(DIST, safe || 'index.html');
+  const route = pathname === '/play' || pathname === '/play/' ? 'play.html' : safe || 'index.html';
+  let file = join(DIST, route);
   if (!file.startsWith(DIST)) return false;
-  if (!existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html');
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    file = join(DIST, pathname.startsWith('/play') ? 'play.html' : 'index.html');
+  }
   if (!existsSync(file)) return false;
-  cors(res);
-  res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
+  const type = MIME[extname(file)] ?? 'application/octet-stream';
+  res.writeHead(200, { 'Content-Type': type });
   createReadStream(file).pipe(res);
   return true;
 }
-
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`LIQUIDATED server listening on ${PORT}`);
-});

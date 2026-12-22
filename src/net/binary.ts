@@ -7,8 +7,8 @@ export const BIN_SNAPSHOT = 2;
 export const BIN_PING = 3;
 export const BIN_PONG = 4;
 
-const PHASES: RoundPhase[] = ['lobby', 'countdown', 'buy', 'live', 'round_end', 'match'];
-const WEAPONS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'knife'];
+const PHASES: RoundPhase[] = ['lobby', 'countdown', 'buy', 'live', 'round_end', 'match', 'extract', 'liquidated', 'banked'];
+const WEAPONS: WeaponId[] = ['smg', 'rifle', 'm4', 'pistol', 'deagle', 'rail', 'g18', 'mpx', 'vulcan', 'knife', 'needle', 'scatter', 'burst', 'arc', 'swan'];
 const TEAMS: TeamId[] = ['emerald', 'crimson'];
 const VISORS: Cosmetics['visor'][] = ['emerald', 'cyan', 'gold', 'crimson', 'violet'];
 const ARMORS: Cosmetics['armor'][] = ['obsidian', 'carbon', 'desert', 'arctic'];

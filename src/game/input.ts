@@ -7,10 +7,11 @@ export class Input {
   adsDown = false;
   reloadPressed = false;
   jumpPressed = false;
-  buyPressed = false;
   pausePressed = false;
+  extractPressed = false;
+  doublePressed = false;
   scoreboard = false;
-  weaponSlot: 0 | 1 | 2 | 3 = 0;
+  weaponSlot: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = 0;
   sensitivity = 1.15;
   lookSensitivity = 0.55;
   pointerLocked = false;
@@ -23,6 +24,7 @@ export class Input {
   touchJump = false;
   touchCrouch = false;
   cycleWeapon = false;
+  cycleDir = 1;
   manualFire = false;
   touchBrake = false;
   aimAssist = true;
@@ -47,6 +49,7 @@ export class Input {
     window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('wheel', this.onWheel, { passive: true });
     document.addEventListener('pointerlockchange', this.onLockChange);
     canvas.addEventListener('contextmenu', this.prevent);
   }
@@ -89,11 +92,13 @@ export class Input {
     this.firePressed = false;
     this.reloadPressed = false;
     this.jumpPressed = false;
-    this.buyPressed = false;
     this.pausePressed = false;
+    this.extractPressed = false;
+    this.doublePressed = false;
     this.weaponSlot = 0;
     this.debugToggle = false;
     this.cycleWeapon = false;
+    this.cycleDir = 1;
     this.specPrev = false;
     this.specNext = false;
     this.specCamToggle = false;
@@ -143,6 +148,7 @@ export class Input {
     window.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('wheel', this.onWheel);
     document.removeEventListener('pointerlockchange', this.onLockChange);
     this.canvas.removeEventListener('contextmenu', this.prevent);
   }
@@ -162,18 +168,35 @@ export class Input {
       this.scoreboard = true;
     }
     if (e.code === 'KeyR') this.reloadPressed = true;
-    if (e.code === 'KeyB') this.buyPressed = true;
+    if (e.code === 'KeyQ') {
+      this.cycleWeapon = true;
+      this.cycleDir = 1;
+    }
     if (e.code === 'Escape') this.pausePressed = true;
+    if (e.code === 'KeyE') this.extractPressed = true;
     if (e.code === 'Space') {
       e.preventDefault();
       this.jumpPressed = true;
+      this.doublePressed = true;
     }
     if (e.code === 'Digit1') this.weaponSlot = 1;
     if (e.code === 'Digit2') this.weaponSlot = 2;
     if (e.code === 'Digit3') this.weaponSlot = 3;
-    if (e.code === 'Digit4') this.specSlot = 4;
-    if (e.code === 'Digit5') this.specSlot = 5;
-    if (e.code === 'Digit6') this.specSlot = 6;
+    if (e.code === 'Digit4') {
+      this.weaponSlot = 4;
+      this.specSlot = 4;
+    }
+    if (e.code === 'Digit5') {
+      this.weaponSlot = 5;
+      this.specSlot = 5;
+    }
+    if (e.code === 'Digit6') {
+      this.weaponSlot = 6;
+      this.specSlot = 6;
+    }
+    if (e.code === 'Digit7') this.weaponSlot = 7;
+    if (e.code === 'Digit8') this.weaponSlot = 8;
+    if (e.code === 'Digit9') this.weaponSlot = 9;
     if (e.code === 'ArrowLeft') this.specPrev = true;
     if (e.code === 'ArrowRight') this.specNext = true;
     if (e.code === 'KeyV') this.specCamToggle = true;
@@ -206,6 +229,13 @@ export class Input {
     if (!this.pointerLocked) return;
     this.mouseDX += e.movementX;
     this.mouseDY += e.movementY;
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    if (!this.pointerLocked && !this.mobile) return;
+    if (e.deltaY === 0) return;
+    this.cycleWeapon = true;
+    this.cycleDir = e.deltaY > 0 ? 1 : -1;
   };
 
   addLook(dx: number, dy: number): void {
