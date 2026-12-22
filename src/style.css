@@ -398,7 +398,7 @@ html, body {
   align-items: center;
   gap: 8px;
 }
-.tab, .ghost, #play-tdm, #demo-tdm, #spectate-match, #play-again, #return-lobby, #shop-close, .spec-actions button, #connect-wallet, #dev-login {
+.tab, .ghost, #play-tdm, #demo-tdm, #spectate-match, #play-again, #return-lobby, #shop-close, .spec-actions button, #connect-wallet, #play-guest, #dev-login {
   border: 1px solid rgba(0, 230, 118, 0.28);
   background: rgba(9, 10, 15, 0.55);
   color: #e8fff4;
@@ -413,7 +413,7 @@ html, body {
   color: #04140c;
   border-color: var(--accent);
 }
-#connect-wallet, #dev-login { padding: 8px 12px; font-size: 11px; }
+#connect-wallet, #play-guest, #dev-login { padding: 8px 12px; font-size: 11px; }
 .wallet-pill {
   display: flex;
   flex-direction: column;

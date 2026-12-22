@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ArmorId, Cosmetics, HeadgearId, InputMsg, VisorId } from '../../src/net/protocol.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
-import { callsignTaken, getProfile, saveProfile } from './db.ts';
+import { callsignTaken, createGuestProfile, getProfile, saveProfile } from './db.ts';
 import { ArenaSim } from './sim.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -99,6 +99,18 @@ const server = createServer(async (req, res) => {
       }
       const token = createSession(wallet);
       json(res, 200, { token, profile: getProfile(wallet) });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/auth/guest') {
+      const body = await readBody(req);
+      const cosmetics = parseCosmetics({
+        visor: body.visor ?? 'emerald',
+        armor: body.armor ?? 'obsidian',
+        headgear: body.headgear ?? 'helmet',
+      }) ?? { visor: 'emerald' as const, armor: 'obsidian' as const, headgear: 'helmet' as const };
+      const profile = createGuestProfile(cosmetics);
+      const token = createSession(profile.wallet);
+      json(res, 200, { token, profile, guest: true });
       return;
     }
     if (req.method === 'GET' && url.pathname === '/profile') {

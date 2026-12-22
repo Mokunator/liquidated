@@ -1396,6 +1396,9 @@ export class Game {
     document.getElementById('connect-wallet')?.addEventListener('click', () => {
       void this.login(false);
     });
+    document.getElementById('play-guest')?.addEventListener('click', () => {
+      void this.loginGuest();
+    });
     document.getElementById('dev-login')?.addEventListener('click', () => {
       void this.login(true);
     });
@@ -1439,6 +1442,7 @@ export class Game {
       this.token = auth.token;
       this.wallet = signed.wallet;
       this.net.send({ type: 'auth', token: this.token });
+      sessionStorage.removeItem('liquidated.guestToken');
       localStorage.setItem('liquidated.token', this.token);
       localStorage.setItem('liquidated.wallet', this.wallet);
       if (auth.profile) {
@@ -1514,45 +1518,31 @@ export class Game {
 
   private async ensureOnlineReady(): Promise<boolean> {
     if (this.token && this.profile) return true;
+    return this.loginGuest();
+  }
+
+  private async loginGuest(): Promise<boolean> {
     try {
-      if (!this.token) {
-        const signed = await connectMockWallet();
-        const auth = await verifyLogin(signed.wallet, signed.nonce, signed.signature);
-        this.token = auth.token;
-        this.wallet = signed.wallet;
-        localStorage.setItem('liquidated.token', this.token);
-        localStorage.setItem('liquidated.wallet', this.wallet);
-        if (auth.profile) this.applyProfile(auth.profile as PlayerProfile);
+      const res = await fetch(`${apiBase()}/auth/guest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.cosmetics),
+      });
+      const data = (await res.json()) as { token?: string; profile?: PlayerProfile; error?: string };
+      if (!res.ok || !data.token || !data.profile) {
+        window.alert(data.error ?? 'Could not start a guest session');
+        return false;
       }
-      if (!this.profile) {
-        const base = `G${(this.wallet || 'AGENT').replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`.slice(0, 14);
-        let created: PlayerProfile | null = null;
-        for (let i = 0; i < 8; i++) {
-          const callsign = i === 0 ? base : `${base}${i}`;
-          const res = await fetch(`${apiBase()}/profile`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: this.token, callsign, ...this.cosmetics }),
-          });
-          const data = (await res.json()) as { profile?: PlayerProfile; error?: string };
-          if (res.status === 409) continue;
-          if (!res.ok || !data.profile) {
-            window.alert(data.error ?? 'Could not create a guest agent');
-            return false;
-          }
-          created = data.profile;
-          break;
-        }
-        if (!created) {
-          window.alert('Could not create a guest agent');
-          return false;
-        }
-        this.applyProfile(created);
-      }
+      this.token = data.token;
+      this.wallet = data.profile.wallet;
+      sessionStorage.setItem('liquidated.guestToken', this.token);
+      localStorage.removeItem('liquidated.token');
+      localStorage.removeItem('liquidated.wallet');
+      this.applyProfile(data.profile);
       if (this.net.connected) this.net.send({ type: 'auth', token: this.token });
-      return !!this.profile;
+      return true;
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Could not join the arena');
+      window.alert(err instanceof Error ? err.message : 'Could not start a guest session');
       return false;
     }
   }
@@ -1915,7 +1905,8 @@ export class Game {
   }
 
   private async restoreSession(): Promise<void> {
-    const token = localStorage.getItem('liquidated.token') ?? '';
+    const guestToken = sessionStorage.getItem('liquidated.guestToken') ?? '';
+    const token = localStorage.getItem('liquidated.token') ?? guestToken;
     const wallet = localStorage.getItem('liquidated.wallet') ?? '';
     if (!token) return;
     try {
@@ -1923,7 +1914,7 @@ export class Game {
       const data = (await res.json()) as { profile?: PlayerProfile | null };
       if (!res.ok) return;
       this.token = token;
-      this.wallet = wallet;
+      this.wallet = data.profile?.wallet || wallet;
       if (this.net.connected) this.net.send({ type: 'auth', token });
       if (data.profile) {
         this.applyProfile(data.profile);
@@ -1958,19 +1949,22 @@ export class Game {
     const pill = document.getElementById('wallet-pill');
     const pillName = document.getElementById('wallet-pill-name');
     const connect = document.getElementById('connect-wallet');
+    const guestBtn = document.getElementById('play-guest');
     const dev = document.getElementById('dev-login');
+    const guest = (this.wallet || this.profile?.wallet || '').startsWith('guest_');
     if (this.profile && card) {
       card.classList.remove('hidden');
       const kd = this.profile.stats.deaths === 0 ? this.profile.stats.liquidations.toFixed(2) : (this.profile.stats.liquidations / this.profile.stats.deaths).toFixed(2);
       if (callsign) callsign.textContent = this.profile.callsign;
-      if (wallet) wallet.textContent = truncateWallet(this.wallet || this.profile.wallet);
-      if (stats) stats.textContent = `LIQ ${this.profile.stats.liquidations} · D ${this.profile.stats.deaths} · K/D ${kd} · HS ${this.profile.stats.headshots} · WINS ${this.profile.stats.wins}`;
-      if (liq) liq.textContent = String(this.profile.stats.liquidations);
-      if (kdEl) kdEl.textContent = kd;
-      if (wins) wins.textContent = String(this.profile.stats.wins);
+      if (wallet) wallet.textContent = guest ? 'GUEST · STATS OFF' : truncateWallet(this.wallet || this.profile.wallet);
+      if (stats) stats.textContent = guest ? 'Guest session · stats are not saved' : `LIQ ${this.profile.stats.liquidations} · D ${this.profile.stats.deaths} · K/D ${kd} · HS ${this.profile.stats.headshots} · WINS ${this.profile.stats.wins}`;
+      if (liq) liq.textContent = guest ? '—' : String(this.profile.stats.liquidations);
+      if (kdEl) kdEl.textContent = guest ? '—' : kd;
+      if (wins) wins.textContent = guest ? '—' : String(this.profile.stats.wins);
       if (pillName) pillName.textContent = this.profile.callsign;
       pill?.classList.remove('hidden');
       connect?.classList.add('hidden');
+      guestBtn?.classList.add('hidden');
       dev?.classList.add('hidden');
     } else {
       if (callsign) callsign.textContent = 'GUEST';
@@ -1979,6 +1973,7 @@ export class Game {
       if (wins) wins.textContent = '0';
       pill?.classList.add('hidden');
       connect?.classList.remove('hidden');
+      guestBtn?.classList.remove('hidden');
     }
     const join = document.getElementById('play-tdm') as HTMLButtonElement | null;
     if (join) join.disabled = false;
