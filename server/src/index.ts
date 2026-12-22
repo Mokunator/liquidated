@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ArmorId, Cosmetics, HeadgearId, VisorId } from '../../src/net/protocol.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
-import { addStats, callsignTaken, createGuestProfile, getProfile, listLeaderboard, saveLeaderboard, saveProfile } from './db.ts';
+import { addStats, callsignTaken, createGuestWallet, getProfile, isGuestWallet, listLeaderboard, saveLeaderboard, saveProfile } from './db.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DIST = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'dist');
@@ -94,14 +94,10 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/auth/guest') {
       const body = await readBody(req);
-      const cosmetics = parseCosmetics({
-        visor: body.visor ?? 'emerald',
-        armor: body.armor ?? 'obsidian',
-        headgear: body.headgear ?? 'helmet',
-      }) ?? { visor: 'emerald' as const, armor: 'obsidian' as const, headgear: 'helmet' as const };
-      const profile = createGuestProfile(cosmetics);
-      const token = createSession(profile.wallet);
-      json(res, 200, { token, profile, guest: true });
+      const existingWallet = walletFromToken(String(body.token ?? ''));
+      const wallet = existingWallet && isGuestWallet(existingWallet) ? existingWallet : createGuestWallet();
+      const token = existingWallet && isGuestWallet(existingWallet) ? String(body.token) : createSession(wallet);
+      json(res, 200, { token, wallet, profile: getProfile(wallet), guest: true });
       return;
     }
     if (req.method === 'GET' && url.pathname === '/profile') {
@@ -111,7 +107,7 @@ const server = createServer(async (req, res) => {
         json(res, 401, { error: 'Login required' });
         return;
       }
-      json(res, 200, { profile: getProfile(wallet) });
+      json(res, 200, { wallet, profile: getProfile(wallet) });
       return;
     }
     if (req.method === 'GET' && url.pathname === '/profile/check') {
@@ -158,7 +154,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       const profile = getProfile(wallet);
-      if (!profile || wallet.startsWith('guest_')) {
+      if (!profile) {
         json(res, 200, { rows: listLeaderboard() });
         return;
       }

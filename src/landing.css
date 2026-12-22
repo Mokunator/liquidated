@@ -44,15 +44,35 @@ html, body {
   font-weight: 800;
 }
 
-.land-play {
+.land-actions {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
   margin-top: 10px;
-  min-width: 180px;
+}
+
+.land-actions.hidden,
+.land-play.hidden,
+.land-status.hidden {
+  display: none;
+}
+
+.land-play,
+.land-guest {
+  min-width: 220px;
   padding: 14px 28px;
+  border: 0;
+  font: inherit;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: center;
+}
+
+.land-play {
   background: var(--accent);
   color: #04140c;
-  text-decoration: none;
-  font-weight: 800;
-  letter-spacing: 0.22em;
   box-shadow: 0 0 0 rgba(0, 230, 118, 0);
   transition: box-shadow 0.18s ease, transform 0.18s ease;
 }
@@ -60,4 +80,44 @@ html, body {
 .land-play:hover {
   box-shadow: 0 0 28px rgba(0, 230, 118, 0.4);
   transform: translateY(-1px);
+}
+
+.land-guest {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid rgba(242, 240, 230, 0.28);
+}
+
+.land-play:disabled,
+.land-guest:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.land-status {
+  margin: 4px 0 0;
+  max-width: 320px;
+  color: #ffb4b4;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.land-x {
+  margin-top: 8px;
+  color: var(--accent);
+  text-decoration: none;
+  letter-spacing: 0.04em;
+  font-size: 14px;
+}
+
+.land-x:hover {
+  text-decoration: underline;
+}
+
+.land-x-note {
+  margin: -10px 0 0;
+  color: rgba(242, 240, 230, 0.72);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }

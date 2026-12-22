@@ -10,7 +10,14 @@
     <main class="land">
       <img class="land-logo" src="/logo.png" alt="LIQUIDATED" />
       <h1>LIQUIDATED</h1>
-      <a class="land-play" href="/play">PLAY</a>
+      <div class="land-actions" id="land-auth">
+        <button class="land-play" id="connect-wallet" type="button">CONNECT PHANTOM</button>
+        <button class="land-guest" id="play-guest" type="button">PLAY AS GUEST</button>
+      </div>
+      <a class="land-play hidden" id="land-play" href="/play">PLAY</a>
+      <p class="land-status hidden" id="land-status"></p>
+      <a class="land-x" href="https://x.com/liquidated_game" target="_blank" rel="noopener noreferrer">https://x.com/liquidated_game</a>
+      <p class="land-x-note">Our X page</p>
     </main>
     <script type="module" src="/src/landing.ts"></script>
   </body>

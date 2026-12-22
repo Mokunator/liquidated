@@ -36,6 +36,7 @@ export const CHEST_MULT = 1;
 export const LIMB_MULT = 0.75;
 
 export const MAP_HALF = 640;
+export const MAP_WALL = 24;
 export const BOT_COUNT = 12;
 export const MAX_ACTIVE_HOSTILES = 10;
 export const RESPAWN_TIME = 2.5;

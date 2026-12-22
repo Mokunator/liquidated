@@ -1,5 +1,4 @@
 import bs58 from 'bs58';
-import nacl from 'tweetnacl';
 import { authMessage } from './protocol.ts';
 
 interface PhantomProvider {
@@ -75,18 +74,54 @@ export async function connectPhantom(): Promise<SignedLogin> {
   return { wallet, nonce, signature: bs58.encode(signed.signature) };
 }
 
-export async function connectMockWallet(): Promise<SignedLogin> {
-  const stored = localStorage.getItem('liquidated.mockWallet');
-  const secret = stored ? bs58.decode(stored) : nacl.sign.keyPair().secretKey;
-  if (!stored) localStorage.setItem('liquidated.mockWallet', bs58.encode(secret));
-  const pair = nacl.sign.keyPair.fromSecretKey(secret);
-  const wallet = bs58.encode(pair.publicKey);
-  const nonce = await requestNonce(wallet);
-  const signature = nacl.sign.detached(new TextEncoder().encode(authMessage(wallet, nonce)), pair.secretKey);
-  return { wallet, nonce, signature: bs58.encode(signature) };
-}
-
 export function truncateWallet(wallet: string): string {
+  if (wallet.startsWith('guest_')) return 'GUEST';
   if (wallet.length < 10) return wallet;
   return `${wallet.slice(0, 4)}...${wallet.slice(-4)}`;
+}
+
+export interface StoredSession {
+  token: string;
+  wallet: string;
+}
+
+export function readStoredSession(): StoredSession | null {
+  const token = localStorage.getItem('liquidated.token') || sessionStorage.getItem('liquidated.guestToken') || '';
+  const wallet = localStorage.getItem('liquidated.wallet') || '';
+  if (!token) return null;
+  return { token, wallet };
+}
+
+export function writeStoredSession(token: string, wallet: string): void {
+  localStorage.setItem('liquidated.token', token);
+  localStorage.setItem('liquidated.wallet', wallet);
+  sessionStorage.removeItem('liquidated.guestToken');
+}
+
+export function clearStoredSession(): void {
+  localStorage.removeItem('liquidated.token');
+  localStorage.removeItem('liquidated.wallet');
+  sessionStorage.removeItem('liquidated.guestToken');
+}
+
+export async function fetchSessionProfile(token: string): Promise<{ profile: unknown; wallet: string } | null> {
+  const res = await fetch(`${apiBase()}/profile?token=${encodeURIComponent(token)}`);
+  if (res.status === 401) return null;
+  const data = (await res.json()) as { wallet?: string; profile?: { wallet?: string } | null };
+  if (!res.ok) throw new Error('Could not restore session');
+  return { profile: data.profile ?? null, wallet: data.wallet || data.profile?.wallet || '' };
+}
+
+export async function loginGuestSession(): Promise<{ token: string; wallet: string; profile: unknown }> {
+  const existing = readStoredSession();
+  const res = await fetch(`${apiBase()}/auth/guest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(existing?.wallet.startsWith('guest_') ? { token: existing.token } : {}),
+  });
+  const data = (await res.json()) as { token?: string; wallet?: string; profile?: { wallet?: string } | null; error?: string };
+  if (!res.ok || !data.token) throw new Error(data.error ?? 'Could not start a guest session');
+  const wallet = data.wallet || data.profile?.wallet || existing?.wallet || '';
+  writeStoredSession(data.token, wallet);
+  return { token: data.token, wallet, profile: data.profile ?? null };
 }

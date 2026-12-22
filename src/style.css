@@ -455,7 +455,7 @@ body.cursor-free #match-end {
   align-items: center;
   gap: 8px;
 }
-.tab, .ghost, #play-mp, #demo-tdm, #spectate-match, #play-again, #return-lobby, #shop-close, #pause-resume, #pause-exit, .spec-actions button, #connect-wallet, #play-guest, #dev-login {
+.tab, .ghost, #play-mp, #demo-tdm, #spectate-match, #play-again, #return-lobby, #shop-close, #pause-resume, #pause-exit, .spec-actions button {
   border: 1px solid rgba(0, 230, 118, 0.28);
   background: rgba(9, 10, 15, 0.55);
   color: #e8fff4;
@@ -470,7 +470,6 @@ body.cursor-free #match-end {
   color: #04140c;
   border-color: var(--accent);
 }
-#connect-wallet, #play-guest, #dev-login { padding: 8px 12px; font-size: 11px; }
 .wallet-pill {
   display: flex;
   flex-direction: column;
@@ -591,6 +590,24 @@ body.cursor-free #match-end {
   font-weight: 700;
 }
 #spectate-match, #return-lobby, #creator-save, #pause-resume, #pause-exit { width: 100%; margin-top: 0; }
+#creator-save {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 0;
+  background: #00E676;
+  color: #04140c;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  box-shadow: 0 0 0 rgba(0, 230, 118, 0);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+#creator-save:hover {
+  box-shadow: 0 0 28px rgba(0, 230, 118, 0.45);
+  transform: translateY(-1px);
+}
 #pause-menu {
   position: fixed;
   inset: 0;
@@ -1052,7 +1069,7 @@ body.touch #demo-tdm { font-size: 15px; padding: 12px 14px; }
   .lobby-top { padding: 8px 12px 4px; gap: 8px; }
   .brand .mark { width: 30px; height: 30px; }
   .brand h1 { font-size: 16px; }
-  .tab, #connect-wallet, #dev-login { padding: 6px 8px; font-size: 10px; }
+  .tab { padding: 6px 8px; font-size: 10px; }
   .lobby-telemetry { left: 12px; bottom: 10px; top: auto; width: min(180px, 26vw); }
   #player-callsign { font-size: 18px; margin-bottom: 4px; }
   .stat-row { font-size: 10px; }

@@ -1,5 +1,5 @@
 import type { Brush, BrushKind, TeamId, Waypoint } from './types.ts';
-import { MAP_HALF } from './constants.ts';
+import { MAP_HALF, MAP_WALL } from './constants.ts';
 
 function brush(
   minx: number,
@@ -99,7 +99,7 @@ export function teamSpawns(team: TeamId): typeof EMERALD_SPAWNS {
 
 export function buildBrushes(): Brush[] {
   const H = MAP_HALF;
-  const W = 24;
+  const W = MAP_WALL;
   const brushes: Brush[] = [];
 
   brushes.push(brush(-H, -24, -H, H, 0, H, 'floor'));

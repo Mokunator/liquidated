@@ -52,8 +52,6 @@ interface UserRow {
   level: number;
 }
 
-const guests = new Map<string, PlayerProfile>();
-
 function rowToProfile(row: UserRow): PlayerProfile {
   return {
     wallet: row.wallet,
@@ -122,8 +120,6 @@ export function isGuestWallet(wallet: string): boolean {
 }
 
 export function getProfile(wallet: string): PlayerProfile | null {
-  const guest = guests.get(wallet);
-  if (guest) return guest;
   const row = db.prepare('SELECT * FROM users WHERE wallet = ?').get(wallet) as UserRow | undefined;
   return row ? rowToProfile(row) : null;
 }
@@ -131,15 +127,10 @@ export function getProfile(wallet: string): PlayerProfile | null {
 export function callsignTaken(callsign: string, exceptWallet?: string): boolean {
   const needle = callsign.toLowerCase();
   const saved = db.prepare('SELECT wallet FROM users WHERE callsign_key = ?').get(needle) as { wallet: string } | undefined;
-  if (saved && saved.wallet !== exceptWallet) return true;
-  return [...guests.values()].some((p) => p.callsign.toLowerCase() === needle && p.wallet !== exceptWallet);
+  return Boolean(saved && saved.wallet !== exceptWallet);
 }
 
 export function saveProfile(profile: PlayerProfile): PlayerProfile {
-  if (isGuestWallet(profile.wallet)) {
-    guests.set(profile.wallet, profile);
-    return profile;
-  }
   const now = Date.now();
   db.prepare(`
     INSERT INTO users (
@@ -180,20 +171,8 @@ export function saveProfile(profile: PlayerProfile): PlayerProfile {
   return profile;
 }
 
-export function createGuestProfile(cosmetics: Pick<PlayerProfile, 'visor' | 'armor' | 'headgear'>): PlayerProfile {
-  const wallet = `guest_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
-  let callsign = `Guest${Math.floor(1000 + Math.random() * 9000)}`;
-  for (let i = 0; i < 8 && callsignTaken(callsign); i++) {
-    callsign = `Guest${Math.floor(1000 + Math.random() * 9000)}`;
-  }
-  return saveProfile({
-    wallet,
-    callsign,
-    visor: cosmetics.visor,
-    armor: cosmetics.armor,
-    headgear: cosmetics.headgear,
-    stats: emptyStats(),
-  });
+export function createGuestWallet(): string {
+  return `guest_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 }
 
 export function ensureProfile(wallet: string, callsign: string, cosmetics: Pick<PlayerProfile, 'visor' | 'armor' | 'headgear'>): PlayerProfile {
@@ -226,7 +205,6 @@ export function saveLeaderboard(callsign: string, score: number): void {
 }
 
 export function addStats(wallet: string, delta: Partial<PlayerProfile['stats']>): void {
-  if (isGuestWallet(wallet)) return;
   const profile = getProfile(wallet);
   if (!profile) return;
   profile.stats.liquidations += delta.liquidations ?? 0;

@@ -12,7 +12,7 @@ import {
 } from './constants.ts';
 import { applyDamage as applyCombatDamage } from './combat.ts';
 import { canAfford, weaponPrice } from './economy.ts';
-import { depenetrate, moveActor, probeGround } from './collision.ts';
+import { clampToArena, depenetrate, moveActor, offPlayableMap, probeGround } from './collision.ts';
 import { damp, hypot2, yawForward, yawRight } from './math.ts';
 import { airMove, groundMove, wishSpeedFor } from './movement.ts';
 import type { Brush, Vec3, WeaponId, WeaponState } from './types.ts';
@@ -140,6 +140,20 @@ export class Player {
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
   }
 
+  contain(brushes: readonly Brush[]): void {
+    clampToArena(this.pos, PLAYER_RADIUS);
+    depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
+    clampToArena(this.pos, PLAYER_RADIUS);
+    if (offPlayableMap(this.pos) || this.pos.y < -2) {
+      this.pos.y = 0;
+      this.vel.y = 0;
+      depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
+      clampToArena(this.pos, PLAYER_RADIUS);
+    }
+    this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
+    if (this.onGround && this.vel.y < 0) this.vel.y = 0;
+  }
+
   get speed(): number {
     return hypot2(this.vel.x, this.vel.z);
   }
@@ -217,6 +231,7 @@ export class Player {
       this.onGround,
     );
     this.onGround = result.onGround;
+    this.contain(brushes);
 
     const dist = hypot2(this.pos.x - this.prevPos.x, this.pos.z - this.prevPos.z);
     this.stepDistance += dist;

@@ -1,4 +1,4 @@
-import { GROUND_SNAP, SKIN, STEP_HEIGHT } from './constants.ts';
+import { GROUND_SNAP, MAP_HALF, MAP_WALL, SKIN, STEP_HEIGHT } from './constants.ts';
 import type { AABB, Brush, RayHit, Vec3 } from './types.ts';
 
 const _hit: RayHit = {
@@ -406,6 +406,22 @@ export function separateCircles(
   bx.x += nx * (1 - aShare);
   bx.z += nz * (1 - aShare);
   return true;
+}
+
+export function arenaLimit(radius: number): number {
+  return MAP_HALF - MAP_WALL - radius - SKIN;
+}
+
+export function clampToArena(pos: Vec3, radius: number): void {
+  const limit = arenaLimit(radius);
+  if (pos.x < -limit) pos.x = -limit;
+  else if (pos.x > limit) pos.x = limit;
+  if (pos.z < -limit) pos.z = -limit;
+  else if (pos.z > limit) pos.z = limit;
+}
+
+export function offPlayableMap(pos: Vec3): boolean {
+  return pos.y < -8 || Math.abs(pos.x) > MAP_HALF - 2 || Math.abs(pos.z) > MAP_HALF - 2;
 }
 
 export function depenetrate(
