@@ -25,7 +25,7 @@ import { TouchControls } from './touch.ts';
 import { angDelta, clamp, damp, lookDir, randSpread } from './math.ts';
 import { Player } from './player.ts';
 import { Renderer } from './renderer.ts';
-import type { GameMode, KillEvent, RoundPhase, SpecCam, WeaponId } from './types.ts';
+import { PRIMARY_IDS, SECONDARY_IDS, type GameMode, type KillEvent, type RoundPhase, type SpecCam, type WeaponId } from './types.ts';
 import { Viewmodel } from './viewmodel.ts';
 import { hitMultiplier, weaponSpread, WEAPONS } from './weapons.ts';
 import { NetClient, SnapshotBuffer } from '../net/client.ts';
@@ -105,6 +105,7 @@ export class Game {
   private specCam: SpecCam = 'pov';
   private primary: WeaponId = 'rifle';
   private secondary: WeaponId = 'pistol';
+  private previewWeapon: WeaponId = 'rifle';
   private accent = 0x00e676;
   private dragLobby = false;
   private lastDragX = 0;
@@ -142,6 +143,7 @@ export class Game {
       bot.spawn(this.brushes);
       this.bots.push(bot);
     }
+    this.loadSavedLoadout();
     this.player.applyLoadout(this.primary, this.secondary, this.accent);
     this.player.spawn(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z, this.brushes);
     this.player.yaw = Math.PI;
@@ -940,7 +942,7 @@ export class Game {
     this.syncPrematchUi();
     if (this.mode === 'lobby' || (!this.started && this.phase === 'lobby')) {
       this.lobby.setRoster(null);
-      this.lobby.setLoadout(this.primary, this.accent, this.profile ? this.cosmetics : undefined);
+      this.lobby.setLoadout(this.previewWeapon, this.accent, this.cosmetics);
       this.refreshLobbyMeta();
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
@@ -1100,21 +1102,26 @@ export class Game {
     document.querySelectorAll<HTMLButtonElement>('[data-primary]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.primary = btn.dataset.primary as WeaponId;
+        this.previewWeapon = this.primary;
         document.querySelectorAll('[data-primary]').forEach((b) => b.classList.toggle('on', b === btn));
-        this.lobby.setLoadout(this.primary, this.accent, this.profile ? this.cosmetics : undefined);
+        this.refreshLoadoutPreview();
+        this.persistLoadout();
       });
     });
     document.querySelectorAll<HTMLButtonElement>('[data-secondary]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.secondary = btn.dataset.secondary as WeaponId;
+        this.previewWeapon = this.secondary;
         document.querySelectorAll('[data-secondary]').forEach((b) => b.classList.toggle('on', b === btn));
+        this.refreshLoadoutPreview();
+        this.persistLoadout();
       });
     });
     document.querySelectorAll<HTMLButtonElement>('[data-accent]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.accent = Number.parseInt(btn.dataset.accent ?? '00e676', 16);
         document.querySelectorAll('[data-accent]').forEach((b) => b.classList.toggle('on', b === btn));
-        this.lobby.setLoadout(this.primary, this.accent, this.profile ? this.cosmetics : undefined);
+        this.refreshLoadoutPreview();
       });
     });
 
@@ -1402,29 +1409,28 @@ export class Game {
     document.getElementById('dev-login')?.addEventListener('click', () => {
       void this.login(true);
     });
-    const refreshPreview = () => {
-      this.accent = VISOR_COLORS[this.cosmetics.visor];
-      this.lobby.setLoadout(this.primary, this.accent, this.cosmetics);
-    };
     document.querySelectorAll<HTMLButtonElement>('[data-visor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.cosmetics.visor = btn.dataset.visor as VisorId;
         document.querySelectorAll('[data-visor]').forEach((b) => b.classList.toggle('on', b === btn));
-        refreshPreview();
+        this.refreshLoadoutPreview();
+        this.persistCosmetics();
       });
     });
     document.querySelectorAll<HTMLButtonElement>('[data-armor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.cosmetics.armor = btn.dataset.armor as ArmorId;
         document.querySelectorAll('[data-armor]').forEach((b) => b.classList.toggle('on', b === btn));
-        refreshPreview();
+        this.refreshLoadoutPreview();
+        this.persistCosmetics();
       });
     });
     document.querySelectorAll<HTMLButtonElement>('[data-headgear]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.cosmetics.headgear = btn.dataset.headgear as HeadgearId;
         document.querySelectorAll('[data-headgear]').forEach((b) => b.classList.toggle('on', b === btn));
-        refreshPreview();
+        this.refreshLoadoutPreview();
+        this.persistCosmetics();
       });
     });
     document.getElementById('creator-callsign')?.addEventListener('input', () => {
@@ -1450,7 +1456,7 @@ export class Game {
         this.enterLobbyFromAuth();
       } else {
         document.getElementById('creator')?.classList.remove('hidden');
-        this.lobby.setLoadout(this.primary, VISOR_COLORS[this.cosmetics.visor], this.cosmetics);
+        this.refreshLoadoutPreview();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
@@ -1464,6 +1470,8 @@ export class Game {
     this.profile = profile;
     this.cosmetics = { visor: profile.visor, armor: profile.armor, headgear: profile.headgear };
     this.accent = VISOR_COLORS[profile.visor];
+    this.syncLoadoutUi();
+    this.refreshLoadoutPreview();
     this.refreshLobbyMeta();
   }
 
@@ -1513,7 +1521,7 @@ export class Game {
     }
     this.demoMatch = false;
     this.net.send({ type: 'auth', token: this.token });
-    this.net.send({ type: 'join', primary: this.primary, secondary: this.secondary });
+    this.net.send(this.joinPayload());
   }
 
   private async ensureOnlineReady(): Promise<boolean> {
@@ -1779,6 +1787,8 @@ export class Game {
     if (liveNow && !this.enteredLive && this.mode === 'play' && !this.queued) {
       this.enteredLive = true;
       this.needSpawnSync = true;
+      this.player.applyLoadout(this.primary, this.secondary, this.accent);
+      this.view.setWeapon(this.player.weapon);
       this.syncLocalFromSnap();
       if (!this.mobile) this.input.requestLock();
     }
@@ -1797,7 +1807,7 @@ export class Game {
       bot.kills = fighter.kills;
       bot.deaths = fighter.deaths;
       bot.headshots = fighter.headshots;
-      this.renderer.setFighterLook(fighter.id, fighter.team === 'emerald', fighter.cosmetics);
+      this.renderer.setFighterLook(fighter.id, fighter.team === 'emerald', fighter.cosmetics, fighter.weapon);
     }
     const local = snap.fighters.find((f) => f.id === this.localSlot);
     if (local && this.mode === 'play' && !this.queued) {
@@ -1894,7 +1904,7 @@ export class Game {
     if (!connected) return;
     if (this.token) this.net.send({ type: 'auth', token: this.token });
     if (this.started && this.profile && (this.mode === 'play' || this.queued)) {
-      this.net.send({ type: 'join', primary: this.primary, secondary: this.secondary });
+      this.net.send(this.joinPayload());
       return;
     }
     if (this.started && this.mode === 'spectate') {
@@ -1923,6 +1933,92 @@ export class Game {
     } catch {
       /* offline fallback keeps the local menu playable */
     }
+  }
+
+  private joinPayload(): Record<string, string> {
+    return {
+      type: 'join',
+      primary: this.primary,
+      secondary: this.secondary,
+      visor: this.cosmetics.visor,
+      armor: this.cosmetics.armor,
+      headgear: this.cosmetics.headgear,
+    };
+  }
+
+  private refreshLoadoutPreview(): void {
+    this.accent = VISOR_COLORS[this.cosmetics.visor];
+    this.lobby.setLoadout(this.previewWeapon, this.accent, this.cosmetics);
+  }
+
+  private persistLoadout(): void {
+    localStorage.setItem(
+      'liquidated.loadout',
+      JSON.stringify({ primary: this.primary, secondary: this.secondary, cosmetics: this.cosmetics }),
+    );
+  }
+
+  private persistCosmetics(): void {
+    this.persistLoadout();
+    if (this.profile) {
+      this.profile = { ...this.profile, ...this.cosmetics };
+    }
+    if (!this.token || !this.profile) return;
+    void fetch(`${apiBase()}/profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: this.token, callsign: this.profile.callsign, ...this.cosmetics }),
+    }).catch(() => {
+      /* join still sends the current cosmetics */
+    });
+  }
+
+  private loadSavedLoadout(): void {
+    try {
+      const raw = localStorage.getItem('liquidated.loadout');
+      if (!raw) return;
+      const data = JSON.parse(raw) as { primary?: WeaponId; secondary?: WeaponId; cosmetics?: Cosmetics };
+      if (data.primary && PRIMARY_IDS.includes(data.primary)) this.primary = data.primary;
+      if (data.secondary && SECONDARY_IDS.includes(data.secondary)) this.secondary = data.secondary;
+      if (
+        data.cosmetics &&
+        data.cosmetics.visor in VISOR_COLORS &&
+        (data.cosmetics.armor === 'obsidian' ||
+          data.cosmetics.armor === 'carbon' ||
+          data.cosmetics.armor === 'desert' ||
+          data.cosmetics.armor === 'arctic') &&
+        (data.cosmetics.headgear === 'helmet' || data.cosmetics.headgear === 'hood' || data.cosmetics.headgear === 'cyber')
+      ) {
+        this.cosmetics = {
+          visor: data.cosmetics.visor,
+          armor: data.cosmetics.armor,
+          headgear: data.cosmetics.headgear,
+        };
+      }
+      this.previewWeapon = this.primary;
+      this.accent = VISOR_COLORS[this.cosmetics.visor];
+      this.syncLoadoutUi();
+    } catch {
+      /* keep defaults */
+    }
+  }
+
+  private syncLoadoutUi(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-primary]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.primary === this.primary);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-secondary]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.secondary === this.secondary);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-visor]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.visor === this.cosmetics.visor);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-armor]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.armor === this.cosmetics.armor);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-headgear]').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.headgear === this.cosmetics.headgear);
+    });
   }
 
   private refreshLobbyMeta(): void {

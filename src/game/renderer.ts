@@ -8,7 +8,7 @@ import {
   markLanding,
   type CharacterRig,
 } from './character.ts';
-import type { Brush, BrushKind } from './types.ts';
+import type { Brush, BrushKind, WeaponId } from './types.ts';
 import type { Cosmetics } from '../net/protocol.ts';
 import { MAP_HALF } from './constants.ts';
 import { isTouchDevice, mobilePixelRatio } from './mobile.ts';
@@ -610,13 +610,13 @@ export class Renderer {
     }
   }
 
-  setFighterLook(id: number, teamEmerald: boolean, cosmetics: Cosmetics): void {
+  setFighterLook(id: number, teamEmerald: boolean, cosmetics: Cosmetics, weapon: WeaponId = 'rifle'): void {
     const current = this.botRigs[id];
     if (!current) return;
-    const key = `${teamEmerald ? 0 : 1}:${cosmetics.visor}:${cosmetics.armor}:${cosmetics.headgear}`;
+    const key = `${teamEmerald ? 0 : 1}:${cosmetics.visor}:${cosmetics.armor}:${cosmetics.headgear}:${weapon}`;
     if (current.root.userData.lookKey === key) return;
     this.scene.remove(current.root);
-    const rig = createCharacter(teamEmerald ? 0 : 1, 'rifle', undefined, cosmetics);
+    const rig = createCharacter(teamEmerald ? 0 : 1, weapon, undefined, cosmetics);
     rig.root.scale.setScalar(CHARACTER_WORLD_SCALE);
     rig.root.userData.lookKey = key;
     this.scene.add(rig.root);

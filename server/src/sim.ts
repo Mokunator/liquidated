@@ -76,7 +76,15 @@ export class ArenaSim {
 
   join(wallet: string, name: string, cosmetics: Cosmetics, primary: WeaponId, secondary: WeaponId): { slot: number; queued: boolean } {
     const existing = this.slots.find((s) => s.human?.wallet === wallet);
-    if (existing) return { slot: existing.id, queued: false };
+    if (existing?.human) {
+      if (this.phase === 'lobby' || this.phase === 'countdown') {
+        existing.human.cosmetics = cosmetics;
+        existing.human.primary = primary;
+        existing.human.secondary = secondary;
+        existing.human.player.applyLoadout(primary, secondary, 0x00e676);
+      }
+      return { slot: existing.id, queued: false };
+    }
     if (this.humans() >= 6) {
       if (!this.queue.includes(wallet)) this.queue.push(wallet);
       return { slot: -1, queued: true };

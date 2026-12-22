@@ -42,19 +42,22 @@ export class LobbyScene {
   }
 
   setLoadout(primary: WeaponId, accent: number, cosmetics?: Cosmetics): void {
+    const next = cosmetics
+      ? { visor: cosmetics.visor, armor: cosmetics.armor, headgear: cosmetics.headgear }
+      : undefined;
     const sameCosmetics =
-      (!cosmetics && !this.cosmetics) ||
-      (!!cosmetics &&
+      (!next && !this.cosmetics) ||
+      (!!next &&
         !!this.cosmetics &&
-        cosmetics.visor === this.cosmetics.visor &&
-        cosmetics.armor === this.cosmetics.armor &&
-        cosmetics.headgear === this.cosmetics.headgear);
+        next.visor === this.cosmetics.visor &&
+        next.armor === this.cosmetics.armor &&
+        next.headgear === this.cosmetics.headgear);
     if (primary === this.weapon && accent === this.accent && sameCosmetics) return;
     this.weapon = primary;
     this.accent = accent;
-    this.cosmetics = cosmetics;
+    this.cosmetics = next;
     this.group.remove(this.playerRig.root);
-    this.playerRig = createCharacter(0, primary === 'pistol' || primary === 'deagle' ? 'pistol' : 'rifle', accent, cosmetics);
+    this.playerRig = createCharacter(0, primary, accent, next);
     this.place(this.playerRig, 0, 0, 0, 1);
   }
 
@@ -78,7 +81,7 @@ export class LobbyScene {
     for (const player of ordered) {
       const rig = createCharacter(
         player.team === 'emerald' ? 0 : 1,
-        player.primary === 'pistol' || player.primary === 'deagle' ? 'pistol' : 'rifle',
+        player.primary,
         undefined,
         player.cosmetics,
       );

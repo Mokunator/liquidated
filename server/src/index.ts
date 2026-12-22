@@ -196,10 +196,13 @@ wss.on('connection', (ws) => {
         }
         const primary = (msg.primary as InputMsg extends never ? never : string) || 'rifle';
         const secondary = String(msg.secondary ?? 'pistol');
+        const picked = parseCosmetics(msg);
+        const cosmetics = picked ?? { visor: profile.visor, armor: profile.armor, headgear: profile.headgear };
+        if (picked) saveProfile({ ...profile, ...picked });
         const result = arena.join(
           client.wallet,
           profile.callsign,
-          { visor: profile.visor, armor: profile.armor, headgear: profile.headgear },
+          cosmetics,
           primary === 'smg' || primary === 'm4' || primary === 'rifle' ? primary : 'rifle',
           secondary === 'deagle' ? 'deagle' : 'pistol',
         );

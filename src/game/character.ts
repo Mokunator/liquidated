@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VISOR_COLORS, type Cosmetics } from '../net/protocol.ts';
+import type { WeaponId } from './types.ts';
 
 const ARMOR_FINISH: Record<Cosmetics['armor'], { suit: number; vest: number; pants: number; helmet: number }> = {
   obsidian: { suit: 0x16191e, vest: 0x1b2420, pants: 0x12151a, helmet: 0x101318 },
@@ -105,9 +106,57 @@ function box(
   return mesh(new THREE.BoxGeometry(w, h, d), color, x, y, z);
 }
 
+function holdKind(weapon: WeaponId): 'rifle' | 'pistol' {
+  return weapon === 'pistol' || weapon === 'deagle' ? 'pistol' : 'rifle';
+}
+
+function buildHeldWeapon(weapon: WeaponId, gun: THREE.Group, weaponGuard: THREE.Object3D): void {
+  if (weapon === 'm4') {
+    gun.add(box(0.04, 0.05, 0.14, 0x2a3034, 0, 0.012, -0.07));
+    gun.add(box(0.048, 0.066, 0.46, 0x2c3338, 0, 0.02, 0.16));
+    gun.add(box(0.042, 0.12, 0.055, 0x2a2e28, 0, -0.055, 0.01));
+    gun.add(box(0.044, 0.05, 0.2, 0x1c2226, 0, 0.006, 0.24));
+    gun.add(box(0.028, 0.028, 0.16, 0x3a4248, 0, 0.018, 0.42));
+    weaponGuard.position.set(0, 0.0, 0.24);
+    return;
+  }
+  if (weapon === 'smg') {
+    gun.add(box(0.038, 0.046, 0.1, 0x2a2e32, 0, 0.01, -0.05));
+    gun.add(box(0.044, 0.058, 0.28, 0x24282c, 0, 0.018, 0.1));
+    gun.add(box(0.034, 0.16, 0.048, 0x2a2e32, 0, -0.07, 0.0));
+    gun.add(box(0.03, 0.03, 0.12, 0x3a4046, 0, 0.016, 0.26));
+    weaponGuard.position.set(0, 0.0, 0.14);
+    return;
+  }
+  if (weapon === 'deagle') {
+    gun.add(box(0.05, 0.078, 0.3, 0x4a5258, 0, 0.024, 0.12));
+    gun.add(box(0.042, 0.13, 0.058, 0x2c2622, 0, -0.055, 0.02));
+    gun.add(box(0.03, 0.03, 0.08, 0x9aa3ab, 0, 0.02, 0.28));
+    weaponGuard.position.set(0, 0.0, 0.18);
+    return;
+  }
+  if (weapon === 'pistol') {
+    gun.add(box(0.045, 0.07, 0.26, 0x22262a, 0, 0.02, 0.1));
+    gun.add(box(0.04, 0.12, 0.055, 0x1a1c1e, 0, -0.05, 0.01));
+    weaponGuard.position.set(0, 0.0, 0.16);
+    return;
+  }
+  if (weapon === 'knife') {
+    gun.add(box(0.018, 0.03, 0.28, 0xc5ced6, 0, 0.02, 0.14));
+    gun.add(box(0.03, 0.04, 0.08, 0x2c2622, 0, 0.0, -0.02));
+    weaponGuard.position.set(0, 0.0, 0.1);
+    return;
+  }
+  gun.add(box(0.042, 0.055, 0.16, 0x2a241c, 0, 0.015, -0.08));
+  gun.add(box(0.05, 0.07, 0.5, 0x1c1e20, 0, 0.02, 0.18));
+  gun.add(box(0.045, 0.14, 0.06, 0x3a3328, 0, -0.06, 0.02));
+  gun.add(box(0.046, 0.055, 0.16, 0x6a4a2a, 0, 0.005, 0.22));
+  weaponGuard.position.set(0, 0.0, 0.22);
+}
+
 export function createCharacter(
   skinIndex: number,
-  weapon: 'rifle' | 'pistol',
+  weapon: WeaponId,
   accent?: number,
   cosmetics?: Cosmetics,
 ): CharacterRig {
@@ -196,21 +245,12 @@ export function createCharacter(
 
   const gun = new THREE.Group();
   const weaponGuard = new THREE.Object3D();
-  if (weapon === 'rifle') {
-    gun.add(box(0.042, 0.055, 0.16, 0x2a241c, 0, 0.015, -0.08));
-    gun.add(box(0.05, 0.07, 0.5, 0x1c1e20, 0, 0.02, 0.18));
-    gun.add(box(0.045, 0.14, 0.06, 0x3a3328, 0, -0.06, 0.02));
-    gun.add(box(0.046, 0.055, 0.16, 0x6a4a2a, 0, 0.005, 0.22));
-    weaponGuard.position.set(0, 0.0, 0.22);
-  } else {
-    gun.add(box(0.045, 0.07, 0.26, 0x22262a, 0, 0.02, 0.1));
-    gun.add(box(0.04, 0.12, 0.055, 0x1a1c1e, 0, -0.05, 0.01));
-    weaponGuard.position.set(0, 0.0, 0.16);
-  }
+  const kind = holdKind(weapon);
+  buildHeldWeapon(weapon, gun, weaponGuard);
   gun.add(weaponGuard);
   armRight.hand.add(gun);
   gun.position.set(0.0, -0.035, 0.02);
-  holdWeapon(root, armRight.arm, armRight.elbow, armRight.hand, armLeft.arm, armLeft.elbow, armLeft.hand, gun, weaponGuard, weapon, false, 0);
+  holdWeapon(root, armRight.arm, armRight.elbow, armRight.hand, armLeft.arm, armLeft.elbow, armLeft.hand, gun, weaponGuard, kind, false, 0);
 
   const rig: CharacterRig = {
     root,
@@ -229,7 +269,7 @@ export function createCharacter(
     handR: armRight.hand,
     weapon: gun,
     weaponGuard,
-    weaponKind: weapon,
+    weaponKind: kind,
     cycle: skinIndex * 0.7,
     land: 0,
     death: 0,
