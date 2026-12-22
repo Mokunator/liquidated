@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../src/net/protocol.ts", "../src/game/bots.ts", "../src/game/player.ts", "../src/game/map.ts", "../src/game/collision.ts", "../src/game/movement.ts", "../src/game/math.ts", "../src/game/weapons.ts", "../src/game/hitboxes.ts", "../src/game/constants.ts", "../src/game/types.ts", "../src/game/combat.ts", "../src/game/economy.ts", "../src/game/match.ts"]
+  "include": ["src/**/*.ts", "../src/net/protocol.ts", "../src/game/bots.ts", "../src/game/player.ts", "../src/game/map.ts", "../src/game/collision.ts", "../src/game/movement.ts", "../src/game/math.ts", "../src/game/weapons.ts", "../src/game/hitboxes.ts", "../src/game/constants.ts", "../src/game/types.ts", "../src/game/combat.ts", "../src/game/economy.ts", "../src/game/match.ts", "../src/net/binary.ts"]
 }

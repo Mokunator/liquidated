@@ -53,9 +53,24 @@ html, body {
   opacity: 0.9;
 }
 
+#net-pill {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 8;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 10, 12, 0.72);
+  font: 700 11px/1 ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+  color: #d7e8a8;
+  pointer-events: none;
+}
+#net-pill.hidden { display: none; }
+
 #killfeed {
   position: absolute;
-  top: 14px;
+  top: 36px;
   right: 16px;
   display: flex;
   flex-direction: column;

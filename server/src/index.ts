@@ -2,7 +2,8 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { decodeBinaryMessage, encodePong, encodeSnapshot, isBinaryPayload } from '../../src/net/binary.ts';
 import type { ArmorId, Cosmetics, HeadgearId, InputMsg, VisorId } from '../../src/net/protocol.ts';
 import { createSession, issueNonce, verifyLogin, walletFromToken } from './auth.ts';
 import { callsignTaken, createGuestProfile, getProfile, saveProfile } from './db.ts';
@@ -164,12 +165,38 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server });
 
+function enableNoDelay(ws: WebSocket): void {
+  const sock = (ws as unknown as { _socket?: { setNoDelay?: (v: boolean) => void } })._socket;
+  sock?.setNoDelay?.(true);
+}
+
+function rawBytes(raw: RawData): Uint8Array | null {
+  if (typeof raw === 'string') return null;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (Array.isArray(raw)) return Buffer.concat(raw);
+  return raw as Buffer;
+}
+
 wss.on('connection', (ws) => {
+  enableNoDelay(ws);
   const client: Client = { ws, wallet: null, spectating: true };
   clients.add(client);
   ws.send(JSON.stringify({ type: 'welcome', online: clients.size }));
   ws.on('message', (raw) => {
     try {
+      const bytes = rawBytes(raw);
+      if (bytes && isBinaryPayload(bytes)) {
+        const decoded = decodeBinaryMessage(bytes);
+        if (!decoded) return;
+        if (decoded.kind === 'ping') {
+          ws.send(encodePong(decoded.clientTime));
+          return;
+        }
+        if (decoded.kind === 'input' && client.wallet) {
+          arena.setInput(client.wallet, decoded.input);
+        }
+        return;
+      }
       const msg = JSON.parse(String(raw)) as Record<string, unknown>;
       if (msg.type === 'spectate') {
         client.spectating = true;
@@ -252,7 +279,7 @@ wss.on('connection', (ws) => {
 setInterval(() => {
   arena.tick();
   const snap = arena.snapshot(clients.size);
-  const payload = JSON.stringify(snap);
+  const payload = encodeSnapshot(snap);
   for (const client of clients) {
     if (client.ws.readyState === 1) client.ws.send(payload);
   }

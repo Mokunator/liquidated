@@ -22,6 +22,7 @@ export interface ScoreRow {
 
 export class Hud {
   private debugEl = el<HTMLDivElement>('debug');
+  private netPill = el<HTMLDivElement>('net-pill');
   private killfeed = el<HTMLDivElement>('killfeed');
   private hpVal = el<HTMLSpanElement>('hp-val');
   private apVal = el<HTMLSpanElement>('ap-val');
@@ -90,6 +91,14 @@ export class Hud {
   private lastWeapon = '';
   private lastGap = -1;
   private shownGap = 5;
+  private lastTimer = '';
+  private lastBanner = '';
+  private lastCash = '';
+  private lastScoreE = -1;
+  private lastScoreC = -1;
+  private lastPill = '';
+  private debugTick = 0;
+  private feedKey = '';
   private proj = new THREE.Vector3();
 
   constructor() {
@@ -155,13 +164,41 @@ export class Hud {
     const t = Math.max(0, timer);
     const m = Math.floor(t / 60);
     const s = Math.floor(t % 60);
-    this.roundTimer.textContent = `${m}:${s.toString().padStart(2, '0')}`;
-    this.scoreYou.textContent = String(emerald);
-    this.scoreBot.textContent = String(crimson);
-    this.phaseBanner.textContent = banner;
-    this.roundBanner.textContent = banner;
-    this.roundBanner.classList.toggle('hidden', !banner.startsWith('EMERALD WINS') && !banner.startsWith('CRIMSON WINS') && !banner.includes('DRAW') && !banner.includes('MATCH'));
-    this.cashVal.textContent = `$${Math.max(0, Math.floor(cash))}`;
+    const clock = `${m}:${s.toString().padStart(2, '0')}`;
+    if (clock !== this.lastTimer) {
+      this.lastTimer = clock;
+      this.roundTimer.textContent = clock;
+    }
+    if (emerald !== this.lastScoreE) {
+      this.lastScoreE = emerald;
+      this.scoreYou.textContent = String(emerald);
+    }
+    if (crimson !== this.lastScoreC) {
+      this.lastScoreC = crimson;
+      this.scoreBot.textContent = String(crimson);
+    }
+    if (banner !== this.lastBanner) {
+      this.lastBanner = banner;
+      this.phaseBanner.textContent = banner;
+      this.roundBanner.textContent = banner;
+      this.roundBanner.classList.toggle('hidden', !banner.startsWith('EMERALD WINS') && !banner.startsWith('CRIMSON WINS') && !banner.includes('DRAW') && !banner.includes('MATCH'));
+    }
+    const cashText = `$${Math.max(0, Math.floor(cash))}`;
+    if (cashText !== this.lastCash) {
+      this.lastCash = cashText;
+      this.cashVal.textContent = cashText;
+    }
+  }
+
+  setTelemetry(fps: number, pingMs: number, visible: boolean): void {
+    const show = visible && this.showDebug;
+    this.netPill.classList.toggle('hidden', !show);
+    if (!show) return;
+    const text = `PING ${Math.round(pingMs)} · FPS ${fps.toFixed(0)}`;
+    if (text !== this.lastPill) {
+      this.lastPill = text;
+      this.netPill.textContent = text;
+    }
   }
 
   fillShop(
@@ -322,7 +359,8 @@ export class Hud {
     this.updateChevrons(bots, camera);
 
     this.debugEl.style.display = this.showDebug ? 'block' : 'none';
-    if (this.showDebug) {
+    this.debugTick += 1;
+    if (this.showDebug && this.debugTick % 8 === 0) {
       this.debugEl.textContent =
         `${fps.toFixed(0)} FPS  ${frameMs.toFixed(2)} ms\n` +
         `TICK ${tickRate.toFixed(0)} Hz\n` +
@@ -341,6 +379,13 @@ export class Hud {
   }
 
   private updateFeed(kills: KillEvent[]): void {
+    let key = '';
+    for (let i = 0; i < kills.length; i++) {
+      const ev = kills[i]!;
+      key += `${ev.killer}|${ev.weapon}|${ev.victim}|${ev.headshot ? 1 : 0};`;
+    }
+    if (key === this.feedKey) return;
+    this.feedKey = key;
     for (let i = 0; i < this.feedNodes.length; i++) {
       const node = this.feedNodes[i]!;
       const ev = kills[i];

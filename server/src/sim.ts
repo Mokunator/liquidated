@@ -39,6 +39,18 @@ interface HumanSlot {
   kills: number;
   deaths: number;
   headshots: number;
+  rttMs: number;
+  poses: Pose[];
+}
+
+interface Pose {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  height: number;
+  eye: number;
+  alive: boolean;
 }
 
 interface Slot {
@@ -113,6 +125,8 @@ export class ArenaSim {
       kills: 0,
       deaths: 0,
       headshots: 0,
+      rttMs: 40,
+      poses: [],
     };
     if (this.phase === 'lobby' || this.phase === 'countdown') {
       if (this.humans() >= 6) this.startMatch();
@@ -151,6 +165,7 @@ export class ArenaSim {
       reload: input.reload || prev.reload,
       slot: input.slot || prev.slot,
     };
+    if (typeof input.rttMs === 'number') slot.human.rttMs = Math.max(0, Math.min(150, input.rttMs));
   }
 
   buy(wallet: string, weapon: string): void {
@@ -335,6 +350,7 @@ export class ArenaSim {
     const input = human.input;
     if (!p.alive) {
       p.deathTime += SERVER_DT;
+      this.pushPose(human);
       return;
     }
     p.yaw = input.yaw;
@@ -343,6 +359,7 @@ export class ArenaSim {
     if (this.clock.phase === 'buy' || this.clock.phase === 'round_end') {
       p.tickMove(SERVER_DT, 0, 0, false, false, false, this.brushes, _forward, _right, !!input.mobile, 1);
       p.tickWeapons(SERVER_DT, Date.now() / 1000);
+      this.pushPose(human);
       human.input.reload = false;
       human.input.slot = 0;
       return;
@@ -359,6 +376,7 @@ export class ArenaSim {
     if (p.reloadQueued) p.tryReload();
     p.tickMove(SERVER_DT, input.mx, input.mz, input.walk, input.crouch, input.jump, this.brushes, _forward, _right, !!input.mobile, 1);
     p.tickWeapons(SERVER_DT, Date.now() / 1000);
+    this.pushPose(human);
     const pressed = input.fire && !human.prevFire;
     human.prevFire = input.fire;
     this.tryHumanFire(slot, pressed);
@@ -409,9 +427,10 @@ export class ArenaSim {
     let best = world ? _world.dist : range;
     let victim: Slot | null = null;
     let group = _actor.group;
+    const rewindMs = Math.min(150, attacker.human?.rttMs ?? 40);
     for (const slot of this.slots) {
       if (slot.team === team) continue;
-      const target = this.actorOf(slot);
+      const target = this.rewoundActor(slot, rewindMs);
       if (!target || !target.alive) continue;
       if (raycastActor(ox, oy, oz, dx, dy, dz, best, slot.id, target.x, target.y, target.z, target.height, _actor)) {
         best = _actor.dist;
@@ -473,6 +492,10 @@ export class ArenaSim {
     const s = spots[slot.id % 3]!;
     player.spawn(s.x, s.y, s.z, this.brushes);
     player.yaw = slot.team === 'emerald' ? Math.PI : 0;
+    if (slot.human) {
+      slot.human.poses.length = 0;
+      this.pushPose(slot.human);
+    }
   }
 
   private enemiesFor(team: TeamId, selfId: number): EnemyRef[] {
@@ -493,6 +516,49 @@ export class ArenaSim {
       });
     }
     return out;
+  }
+
+  private pushPose(human: HumanSlot): void {
+    const p = human.player;
+    human.poses.push({
+      t: Date.now(),
+      x: p.pos.x,
+      y: p.pos.y,
+      z: p.pos.z,
+      height: p.height,
+      eye: p.eye,
+      alive: p.alive,
+    });
+    if (human.poses.length > 16) human.poses.shift();
+  }
+
+  private rewoundActor(slot: Slot, rewindMs: number): { x: number; y: number; z: number; height: number; eye: number; alive: boolean } | null {
+    if (!slot.human) return null;
+    const poses = slot.human.poses;
+    if (poses.length === 0) return this.actorOf(slot);
+    const targetT = Date.now() - rewindMs;
+    let prev = poses[0]!;
+    let next = poses[poses.length - 1]!;
+    for (let i = 0; i < poses.length; i++) {
+      const pose = poses[i]!;
+      if (pose.t <= targetT) prev = pose;
+      if (pose.t >= targetT) {
+        next = pose;
+        break;
+      }
+    }
+    if (prev === next || next.t === prev.t) {
+      return { x: next.x, y: next.y, z: next.z, height: next.height, eye: next.eye, alive: next.alive };
+    }
+    const t = Math.max(0, Math.min(1, (targetT - prev.t) / (next.t - prev.t)));
+    return {
+      x: prev.x + (next.x - prev.x) * t,
+      y: prev.y + (next.y - prev.y) * t,
+      z: prev.z + (next.z - prev.z) * t,
+      height: prev.height + (next.height - prev.height) * t,
+      eye: prev.eye + (next.eye - prev.eye) * t,
+      alive: next.alive,
+    };
   }
 
   private actorOf(slot: Slot): { x: number; y: number; z: number; height: number; eye: number; alive: boolean } | null {

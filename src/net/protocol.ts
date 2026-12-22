@@ -144,6 +144,7 @@ export interface InputMsg {
   walk: boolean;
   slot: 0 | 1 | 2 | 3;
   mobile?: boolean;
+  rttMs?: number;
 }
 
 export interface WelcomeMsg {

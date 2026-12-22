@@ -53,6 +53,9 @@ const _actorHit = makeActorHit();
 const _bestHit = makeActorHit();
 const _muzzleNdc = new THREE.Vector3();
 const _muzzleWorld = new THREE.Vector3();
+const _specCam = new THREE.Vector3();
+const _zeroAxis = { x: 0, z: 0 };
+const _scoreRows: ScoreRow[] = [];
 
 function curveMobileLook(dx: number, dy: number): { dx: number; dy: number } {
   const mag = Math.hypot(dx, dy);
@@ -966,6 +969,7 @@ export class Game {
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
       this.hud.setSpectator(false, '', '', false);
+      this.hud.setTelemetry(this.fps, this.net.pingMs, true);
       this.syncPrematchUi();
       this.syncMobileUi();
       return;
@@ -974,6 +978,7 @@ export class Game {
       this.lobby.setRoster(this.lastSnap?.lobby ?? []);
       this.lobby.update(dt);
       this.renderer.renderLobby(this.lobby.scene, this.lobby.camera);
+      this.hud.setTelemetry(this.fps, this.net.pingMs, true);
       this.syncPrematchUi();
       this.syncMobileUi();
       return;
@@ -1060,6 +1065,7 @@ export class Game {
     );
     const banner = this.inOnlineSession() ? (this.lastSnap?.banner ?? '') : this.clock.hudLine();
     this.hud.setRoundHud(this.phaseTime, this.scoreEmerald, this.scoreCrimson, banner, this.player.cash);
+    this.hud.setTelemetry(this.fps, this.net.pingMs, this.mode === 'play' || this.mode === 'spectate');
     this.hud.buyButton.classList.toggle('hidden', this.mode !== 'play' || this.phase !== 'buy' || this.spectating || !this.player.alive);
     this.hud.setExtractHint(false);
     this.renderer.setExtractVisible(false);
@@ -1408,8 +1414,8 @@ export class Game {
     } else {
       const backX = Math.sin(target.yaw) * 110;
       const backZ = Math.cos(target.yaw) * 110;
-      const desired = new THREE.Vector3(target.x + backX, target.y + target.eye + 46, target.z + backZ);
-      cam.position.lerp(desired, 1 - Math.exp(-8 * dt));
+      _specCam.set(target.x + backX, target.y + target.eye + 46, target.z + backZ);
+      cam.position.lerp(_specCam, 1 - Math.exp(-8 * dt));
       cam.lookAt(target.x, target.y + target.eye, target.z);
     }
     if (Math.abs(cam.fov - this.baseFov) > 0.05) {
@@ -1449,9 +1455,9 @@ export class Game {
   }
 
   private scoreRows(): ScoreRow[] {
-    const rows: ScoreRow[] = [];
+    _scoreRows.length = 0;
     if (this.mode === 'play') {
-      rows.push({
+      _scoreRows.push({
         name: 'YOU',
         team: 'EMERALD',
         kills: this.player.kills,
@@ -1464,7 +1470,7 @@ export class Game {
     }
     for (const bot of this.bots) {
       if (!bot.active) continue;
-      rows.push({
+      _scoreRows.push({
         name: bot.name,
         team: bot.team === 'emerald' ? 'EMERALD' : 'CRIMSON',
         kills: bot.kills,
@@ -1474,7 +1480,8 @@ export class Game {
         alive: bot.alive,
       });
     }
-    return rows.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    _scoreRows.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    return _scoreRows;
   }
 
   private listenerPose(): { x: number; y: number; z: number; yaw: number; pitch: number } {
@@ -1834,7 +1841,7 @@ export class Game {
       !this.spectating &&
       (this.phase === 'live' || this.phase === 'buy') &&
       !(this.mobile && isPortrait());
-    const axis = playing && this.phase === 'live' ? this.input.axis() : { x: 0, z: 0 };
+    const axis = playing && this.phase === 'live' ? this.input.axis() : _zeroAxis;
     const moveMag = Math.hypot(axis.x, axis.z);
     const wishX = this.mobile && moveMag > 1e-4 ? axis.x / moveMag : axis.x;
     const wishZ = this.mobile && moveMag > 1e-4 ? axis.z / moveMag : axis.z;
@@ -2012,7 +2019,7 @@ export class Game {
   }
 
   private applyInterpolated(): void {
-    const snap = this.snaps.sample(100);
+    const snap = this.snaps.sample();
     if (!snap) return;
     for (const fighter of snap.fighters) {
       const bot = this.bots[fighter.id];
@@ -2228,6 +2235,7 @@ export class Game {
         weapon: game.player.weapon,
         mag: game.player.state.mag,
         cash: game.player.cash,
+        ping: game.net.pingMs,
         phase: game.phase,
         phaseTime: game.phaseTime,
         scoreYou: game.scoreEmerald,
