@@ -234,6 +234,7 @@ function tick(now: number): void {
 
 connect();
 requestAnimationFrame(tick);
+audio.unlock();
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 window.addEventListener('pagehide', () => {
   lifetime.abort();
