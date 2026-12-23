@@ -207,12 +207,30 @@
   }
   #landing .stage { grid-column: 1; height: 50vh; margin-top: 2vh; }
   .entry { top: auto; bottom: max(calc(5vh + var(--sb)), 40px); left: 50%; width: min(90%, 450px); transform: translateX(-50%); }
-  .touch #landing:has(.install-game:not(.hidden)) .stage { margin-top: calc(var(--st) + 54px); height: 44%; }
-  .touch .entry {
-    max-height: calc(100% - var(--st) - var(--sb) - 112px);
-    overflow: auto;
+  .touch #landing {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .touch #landing .stage {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    min-height: 34%;
+    margin-top: max(8px, var(--st));
+  }
+  .touch #landing:has(.install-game:not(.hidden)) .stage { margin-top: calc(var(--st) + 54px); height: auto; }
+  .touch #landing .entry {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    width: min(90%, 450px);
+    margin: 0 auto max(14px, var(--sb));
+    max-height: none;
+    overflow: visible;
     pointer-events: auto;
-    scrollbar-width: none;
   }
   .entry .kicker { font-size: 11px; gap: 8px; }
   .entry .kicker img { width: 36px; }
