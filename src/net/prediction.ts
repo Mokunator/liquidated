@@ -17,7 +17,8 @@ export class Prediction {
   private life = -1;
   private time = 0;
   private readonly player: Player;
-  private live = false;
+  private moving = false;
+  private combat = false;
   private ack = 0;
   readonly offset = { x: 0, y: 0, z: 0 };
   corrections = 0;
@@ -47,16 +48,17 @@ export class Prediction {
     cmd.yaw = Math.fround(cmd.yaw % (2 * Math.PI));
     cmd.pitch = Math.fround(cmd.pitch);
     this.time += TICK_DT;
-    return this.step.run(this.player, cmd, brushes, this.time, this.live);
+    return this.step.run(this.player, cmd, brushes, this.time, this.moving, this.combat);
   }
 
-  reconcile(f: FighterSnap, timeMs: number, playing: boolean, brushes: readonly Brush[]): boolean {
+  reconcile(f: FighterSnap, timeMs: number, moving: boolean, brushes: readonly Brush[], combat = moving): boolean {
     const p = this.player, offset = this.offset;
     const fresh = this.life !== f.life || this.seq - f.ack >= HISTORY || f.ack > this.seq;
     const x = p.pos.x, y = p.pos.y, z = p.pos.z;
     const yaw = p.yaw, pitch = p.pitch;
     const step = p.stepOffset, distance = p.stepDistance;
-    this.live = playing;
+    this.moving = moving;
+    this.combat = combat;
     this.ack = f.ack;
     this.time = timeMs / 1000;
     if (fresh) {
@@ -74,7 +76,7 @@ export class Prediction {
     }
     for (let n = f.ack + 1; n <= this.seq; n++) {
       this.time += TICK_DT;
-      this.step.run(p, this.history[n % HISTORY]!, brushes, this.time, playing);
+      this.step.run(p, this.history[n % HISTORY]!, brushes, this.time, moving, combat);
     }
     // Preserve look sampled since the latest 128 Hz command and do not emit
     // footsteps, recoil feedback or viewmodel effects twice during replay.

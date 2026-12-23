@@ -46,7 +46,7 @@
   padding: 0;
 }
 #touch button { position: absolute; }
-#touch button.on, #touch button:active { border-color: var(--mint); background: #093b2fbf; color: var(--pale); }
+#touch button.on, #touch button:active { border-color: var(--mint); background: #3b2f09bf; color: var(--pale); }
 #touch button svg { width: 53%; height: 53%; }
 #touch-actions button svg { fill: currentColor; }
 #touch #btn-fire, #touch #btn-fire-left { width: var(--fire); height: var(--fire); border: 2px solid white; }

@@ -46,8 +46,8 @@ export class Viewmodel {
     }
     this.gear = this.models.get('pistol')!;
     const material = alloy(0.71, 0.13);
-    this.right = buildArm(this.root, 1, material, 0x1e2938, 0x344051, 0x00cc85, false, true);
-    this.left = buildArm(this.root, -1, material, 0x1e2938, 0x344051, 0x00cc85, false, true);
+    this.right = buildArm(this.root, 1, material, 0x1e2938, 0x344051, 0xefb50e, false, true);
+    this.left = buildArm(this.root, -1, material, 0x1e2938, 0x344051, 0xefb50e, false, true);
     const key = new THREE.DirectionalLight(0xffe6c5, 2.85);
     key.position.set(-1, 2.1, 0.55);
     const edge = new THREE.DirectionalLight(0xb7deff, 2.9);

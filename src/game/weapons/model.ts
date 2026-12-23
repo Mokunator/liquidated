@@ -4,23 +4,23 @@ import type { Firearm, WeaponId } from '../types.ts';
 import { Machining } from './finish.ts';
 
 const INK = 0x0c1118, BLACK = 0x171d26, RUBBER = 0x232b32, GRAY = 0x424e59;
-const STEEL = 0x9aaab7, EDGE = 0xcad8dc, GOLD = 0xe4ad5d, EMERALD = 0x00f796;
+const STEEL = 0x9aaab7, EDGE = 0xcad8dc, GOLD = 0xe4ad5d, EMERALD = 0xefb50e;
 const LIVERY: Record<Firearm, [number, number, number]> = {
-  pistol: [0x627587, 0xe2b470, 0x30ffba],
+  pistol: [0x627587, 0xe2b470, 0xefb50e],
   g18: [0x354658, 0x6dc9e8, 0x76edff],
   deagle: [0xcec4ab, 0xf4ad45, 0xff9040],
   smg: [0xede8d9, 0xd9ab38, 0xffd65c],
-  mpx: [0x5b706a, 0x98cdac, 0x61f6cc],
+  mpx: [0x5b706a, 0xc4a15a, 0xefb50e],
   rifle: [0x65707e, 0xb75d32, 0xff7548],
   m4: [0x9ba6b7, 0xdae7ee, 0x43ccff],
   vulcan: [0x868052, 0xe6ac36, 0xffc340],
-  rail: [0xb3ced5, 0x11986d, EMERALD],
+  rail: [0xb3ced5, 0xc4922a, EMERALD],
 };
 
 function muzzle(root: THREE.Group, m: Machining, id: Firearm, z: number, y: number): void {
   const flash = joint(root, 'flash', 0, y, z);
   const energy = id === 'rail';
-  const spark = new Facets().tube(energy ? 0xc6ffef : 0xfffcca, [0, 0, 0], [0, 0, -0.17], 0.03, 0.002);
+  const spark = new Facets().tube(energy ? 0xffe08a : 0xfffcca, [0, 0, 0], [0, 0, -0.17], 0.03, 0.002);
   for (let i = 0; i < 7; i++) {
     const a = Math.PI * 2 * i / 7;
     const size = i % 2 === 1 ? 0.077 : 0.042;
@@ -176,7 +176,7 @@ function barrel(id: LongGun, root: THREE.Group, m: Machining, front: number, len
     m.glow.tube(EMERALD, [0, y, front + 0.02], [0, y, tip + 0.042], 0.031, 0.027, 16);
     for (let i = 0; i < 9; i++) {
       const z = front - 0.023 - i * 0.036;
-      m.metal.tube(0x27514f, [0, y, z], [0, y, z - 0.021], 0.051, 0.046, 12)
+      m.metal.tube(0x5a4314, [0, y, z], [0, y, z - 0.021], 0.051, 0.046, 12)
         .tube(EDGE, [0, y, z - 0.003], [0, y, z - 0.008], 0.053, 0.051, 12);
     }
     for (const s of SIDES) m.metal.box(GRAY, s * 0.034, y - 0.026, (tip + front) / 2, 0.025, 0.04, length + front, 0.006);

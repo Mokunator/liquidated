@@ -81,7 +81,7 @@ if (document.body.classList.contains('landing')) {
   bindLanding(enter, signal, account, {
     arm() {
       if (!input.mobile) void input.requestLock();
-      audio.startMusic('combat');
+      audio.unlock();
     },
     cancel() {
       if (input.pointerLocked) document.exitPointerLock();

@@ -74,13 +74,13 @@
   font: 700 clamp(17px, 1.27vw, 24px)/1 var(--display);
 }
 .tab .icon { width: 18px; height: 18px; }
-.tab.on { color: var(--mint); background: linear-gradient(transparent 25%, #00e67619); }
+.tab.on { color: var(--mint); background: linear-gradient(transparent 25%, #efb50e19); }
 .tab.on::after { content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px; background: var(--mint); }
 .utilities { justify-content: flex-end; gap: 8px; min-width: 0; }
 .utilities .square:not(.on) { background: transparent; border-color: transparent; }
 .identity { text-align: left; gap: 11px; margin-left: 7px; padding-left: 20px; border-left: 1px solid var(--line); min-width: 0; }
 .identity > span { min-width: 0; }
-.identity .icon { width: 36px; height: 36px; padding: 7px; color: var(--mint); background: #1b352f; border: 1px solid #75e9a455; border-radius: 5px; }
+.identity .icon { width: 36px; height: 36px; padding: 7px; color: var(--mint); background: #2a220f; border: 1px solid #efb50e55; border-radius: 5px; }
 .identity b { display: block; font-weight: 690; max-width: 10em; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .identity small { display: block; margin-top: 3px; font-size: 10px; color: #afbecc; letter-spacing: 0.085em; }
 .identity.on b, .identity:hover b { color: var(--mint); }
@@ -215,7 +215,7 @@
   font-size: clamp(12px, 0.88vw, 16px);
   height: 43px;
 }
-.choices button.on, .weapon-card.on { border-color: var(--mint); background-color: #00e67616; color: var(--mint); }
+.choices button.on, .weapon-card.on { border-color: var(--mint); background-color: #efb50e16; color: var(--mint); }
 .finishes button { height: 62px; display: grid; justify-items: center; align-content: center; gap: 6px; }
 .finishes button::before { content: ''; width: 58%; height: 18px; transform: skew(-16deg); background: linear-gradient(120deg, #fff2, transparent 56%, #0309134a), var(--sw); box-shadow: inset 0 0 0 1px #fff2; }
 .swatches { gap: 12px; }
@@ -269,7 +269,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.weapon-card.on { background: radial-gradient(ellipse at 50% 110%, #00e67624, transparent 90%), #0b231f; }
+.weapon-card.on { background: radial-gradient(ellipse at 50% 110%, #efb50e24, transparent 90%), #231c0b; }
 .weapon-card span { font: 700 clamp(15px, 1.22vw, 22px)/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.012em; }
 .weapon-card img { display: block; width: 100%; height: 65%; min-height: 0; object-fit: contain; filter: brightness(1.4) drop-shadow(1px 2px 2px #0008); }
 .specification { width: clamp(260px, 21vw, 408px); padding: var(--space); }
@@ -280,11 +280,11 @@
 #stat-bars b { justify-self: end; color: #fff; }
 #stat-bars .progress-track { grid-column: 1 / -1; }
 #gun-note { font-size: clamp(12px, 0.83vw, 15px); margin-top: 12px; }
-#showcase { justify-content: center; color: var(--mint); border-color: #00e67660; }
+#showcase { justify-content: center; color: var(--mint); border-color: #efb50e60; }
 @media (hover: hover) {
   .tab:hover { color: white; background-color: #8aa9bb14; }
   .tab.on:hover { color: var(--mint); }
-  .utilities .square:hover { color: var(--mint); background: #00e67613; }
+  .utilities .square:hover { color: var(--mint); background: #efb50e13; }
   .choices button:hover, .weapon-card:not(:disabled):hover { border-color: var(--mint); filter: brightness(1.15); }
 }
 

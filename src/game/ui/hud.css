@@ -203,7 +203,7 @@ kbd { display: inline-block; border: 1px solid #cbe4ff52; padding: 3px 5px; font
   text-transform: uppercase;
 }
 .tdm-team { display: flex; align-items: center; gap: 0.42em; padding-inline: 0.55em; color: var(--squad); border-top: 2px solid; }
-.tdm-team.emerald { justify-content: flex-end; background: linear-gradient(90deg, transparent, #00e6761f); }
+.tdm-team.emerald { justify-content: flex-end; background: linear-gradient(90deg, transparent, #efb50e1f); }
 .tdm-team.crimson { background: linear-gradient(-90deg, transparent, #ff6c6321); }
 .tdm-team b { font-size: 1.5em; }
 .tdm-you { display: none; color: var(--ink); background: var(--squad); padding: 3px 4px; border-radius: 2px; text-shadow: none; font: 850 clamp(9px, 1.1vh, 12px)/1 var(--type); letter-spacing: 0; }

@@ -140,7 +140,7 @@ export class FireControl {
     const wall = this.world;
     const end = hitCount === limit ? this.hits[hitCount - 1]! : wall;
     if (end === wall && wall.hit) effects.spawnImpact(wall.px, wall.py, wall.pz, wall.nx, wall.ny, wall.nz);
-    effects.spawnTracer(m.x, m.y, m.z, end.px, end.py, end.pz, def.id === 'rail' ? 0x00ffaf : 0xffe08a);
+    effects.spawnTracer(m.x, m.y, m.z, end.px, end.py, end.pz, def.id === 'rail' ? 0xefb50e : 0xffe08a);
     player.punchP += kick.p * def.punchScale * 0.012;
     player.punchY += kick.y * def.punchScale * 0.012;
   }

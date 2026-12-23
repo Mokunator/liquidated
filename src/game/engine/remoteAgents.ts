@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SEATS, VISOR_COLORS, type LobbyPlayer } from '../../net/protocol.ts';
+import { SEATS, TEAM_COLORS, type LobbyPlayer } from '../../net/protocol.ts';
 import type { RemotePose } from '../../net/snapshots.ts';
 import { CROUCH_HEIGHT, RESPAWN_TIME, STAND_HEIGHT } from '../constants.ts';
 import {
@@ -164,13 +164,13 @@ export class RemoteAgents {
         this.seats[id] = agent = makeAgent(player, look);
         this.scene.add(agent.rig.root);
       }
-      agent.tintInsignia(VISOR_COLORS[player.team]);
+      agent.tintInsignia(TEAM_COLORS[player.team]);
       setLoadout(agent, player);
     }
     if (!present) return this.clear();
     const { shadows, allies } = this.indicators ??= makeIndicators(this.scene);
     shadows.count = allies.count = 0;
-    if (this.team) allies.material.color.setHex(VISOR_COLORS[this.team]);
+    if (this.team) allies.material.color.setHex(TEAM_COLORS[this.team]);
   }
 
   sync(fighters: readonly RemotePose[], dt: number): void {

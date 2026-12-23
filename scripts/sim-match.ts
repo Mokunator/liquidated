@@ -118,7 +118,7 @@ const hit = makeActorHit();
 assert.ok(raycastActor(0, 51, -125, 0, 0, 1, 150, 1, 0, 0, 0, 72, hit) && hit.core);
 assert.ok(raycastActor(0, 65, -125, 0, 0, 1, 150, 1, 0, 0, 0, 72, hit) && !hit.core && hit.group === 'head');
 const loadout = new Player();
-loadout.gauntletStart(0x00e676, 50);
+loadout.gauntletStart(0xefb50e, 50);
 assert.equal(loadout.slotWeapon(3), 'knife');
 assert.equal(loadout.slotWeapon(1), null);
 assert.deepEqual([loadout.health, loadout.maxHealth], [50, 50]);

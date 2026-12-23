@@ -118,7 +118,7 @@ export class Bot {
   constructor(id: number) {
     this.id = id;
     this.team = id < 3 ? 'emerald' : 'crimson';
-    this.name = this.team === 'emerald' ? `EM-${(id % 3) + 1}` : `CR-${(id % 3) + 1}`;
+    this.name = this.team === 'emerald' ? `GD-${(id % 3) + 1}` : `CR-${(id % 3) + 1}`;
     this.spawnIndex = id % 3;
     this.skill = 0.38 + (id % 3) * 0.08;
     this.lane = id % 2;

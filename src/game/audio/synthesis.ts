@@ -120,16 +120,17 @@ export function soundBank(): Record<Sound, AudioBuffer> {
   return bank;
 }
 
-/** Exactly 32 subdivisions in both loops, so boss and combat can crossfade on beat. */
+/** Exactly 32 subdivisions in both loops, so boss and combat can crossfade on beat.
+ * Percussion stays tonal: noise bursts read as gunfire during warmup. */
 export function score(boss: boolean): AudioBuffer {
   const beat = 0.125;
   const out = new Sample(beat * 32);
   const roots = boss ? [41.203, 41.203, 43.654, 48.999] : [55, 55, 65.406, 48.999];
   for (let i = 0; i < 32; i++) {
     const t = i * beat, root = roots[i >> 3]!;
-    if (i % 4 === 0) out.tone(t, 50, 0.65, 0.065, 142).noise(t, 0.22, 0.01, 0.53);
-    if (i % 8 === 4) out.noise(t, 0.44, 0.053, 0.62, 0.08);
-    if (i % 4 === 2 || (boss && i % 2 === 1)) out.noise(t, 0.19, 0.025, 0.97, 0.55);
+    if (i % 4 === 0) out.tone(t, 46, 0.48, 0.09, 28, 0.004);
+    if (i % 8 === 4) out.tone(t, 92, 0.16, 0.07, 0, 0.006).tone(t, 184, 0.07, 0.045, 0, 0.004);
+    if (i % 4 === 2 || (boss && i % 2 === 1)) out.tone(t, root * 8, 0.055, 0.035, 0, 0.003);
     if (i % 4 === 0 || i % 8 === 3 || (boss && i % 4 === 2)) {
       out.tone(t, root * 2, 0.29, 0.128, 0, 0.011).tone(t, root * 3, 0.09, 0.069, 0, 0.01);
     }

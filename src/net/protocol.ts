@@ -16,11 +16,16 @@ export type ArmorId = 'obsidian' | 'carbon' | 'desert' | 'arctic';
 export type HeadgearId = 'helmet' | 'hood' | 'cyber';
 
 export const VISOR_COLORS: Record<VisorId, number> = {
-  emerald: 0x00e676,
+  emerald: 0xd4a017,
   cyan: 0x5ad0ff,
-  gold: 0xe0b15a,
+  gold: 0xefb50e,
   crimson: 0xff3b4a,
   violet: 0xb388ff,
+};
+
+export const TEAM_COLORS: Record<TeamId, number> = {
+  emerald: 0xefb50e,
+  crimson: 0xff3b4a,
 };
 
 export interface Cosmetics {
@@ -193,7 +198,7 @@ export type ServerMsg =
   | { type: 'error'; message: string };
 
 export const DEFAULT_COSMETICS: Cosmetics = {
-  visor: 'emerald',
+  visor: 'gold',
   armor: 'obsidian',
   headgear: 'helmet',
 };

@@ -52,6 +52,7 @@ export class OnlineGame implements ArenaListener {
   private nextUpdate = 0;
   private equipped = '';
   private lastCue = -1;
+  private musicPhase = '';
   active = false;
   ready = false;
   waiting = false;
@@ -106,7 +107,13 @@ export class OnlineGame implements ArenaListener {
       hud.reset();
     }
     const canMove = frame.phase === 'live' || frame.phase === 'warmup';
-    const fresh = this.prediction.reconcile(me, frame.t, canMove, this.brushes);
+    const combat = frame.phase === 'live';
+    if (this.musicPhase !== frame.phase) {
+      this.musicPhase = frame.phase;
+      if (combat) audio.startMusic('combat');
+      else audio.stopMusic();
+    }
+    const fresh = this.prediction.reconcile(me, frame.t, canMove, this.brushes, combat);
     if (fresh) {
       input.reset();
       this.equipped = '';
@@ -200,7 +207,8 @@ export class OnlineGame implements ArenaListener {
     const slot = input.weaponSlot;
     cmd.slot = enabled && (slot === 1 || slot === 2 || slot === 3) ? slot : 0;
     if (enabled && input.cycleWeapon) cmd.slot = ((p.def.slot + 2 + input.cycleDir) % 3 + 1) as 1 | 2 | 3;
-    cmd.fire = enabled && (input.firePressed || ((p.def.automatic || p.weapon === 'knife') && input.fireDown) ||
+    const live = snap.phase === 'live';
+    cmd.fire = enabled && live && (input.firePressed || ((p.def.automatic || p.weapon === 'knife') && input.fireDown) ||
       (input.mobile && autoFire && !p.state.reload && p.state.cooldown <= 0 && this.onTarget(snap)));
     const weapon = p.weapon, reload = p.state.reload, seated = p.state.refilled;
     const fired = this.prediction.predict(cmd, this.brushes);
@@ -270,6 +278,7 @@ export class OnlineGame implements ArenaListener {
     this.agents.clear();
     this.arena = undefined;
     this.round = this.self = this.lastCue = -1;
+    this.musicPhase = '';
     this.players = [];
     this.active = this.ready = this.waiting = false;
     this.panel.classList.add('hidden');

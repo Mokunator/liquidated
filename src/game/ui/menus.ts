@@ -294,7 +294,9 @@ export class Menus {
         btn.setAttribute('aria-pressed', String(selected));
       });
     }
-    document.querySelectorAll('[data-current-visor]').forEach(label => label.textContent = a.cosmetics.visor);
+    document.querySelectorAll('[data-current-visor]').forEach(label => {
+      label.textContent = a.cosmetics.visor === 'emerald' ? 'amber' : a.cosmetics.visor;
+    });
     this.lobby.setLoadout(a.showcase, a.accent, a.cosmetics);
   }
 

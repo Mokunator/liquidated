@@ -317,7 +317,7 @@ export class ArenaSim {
       for (const s of this.slots) {
         if (!s || !s.player.alive || !s.connected) continue;
         const cmd = s.next(this.tickNo);
-        if (!this.step.run(s.player, cmd, this.brushes, time, this.phase !== 'countdown')) continue;
+        if (!this.step.run(s.player, cmd, this.brushes, time, this.phase !== 'countdown', live)) continue;
         if (live) {
           const kills = this.combat.fire(s, this.slots, cmd, this.step, this.brushes, now, this.round, this.onEvent);
           if (s.team === 'emerald') this.emerald += kills;

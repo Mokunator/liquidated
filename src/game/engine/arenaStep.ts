@@ -14,7 +14,7 @@ export class ArenaStep {
   pitch = 0;
   spread = 0;
 
-  run(p: Player, cmd: InputMsg, brushes: readonly Brush[], now: number, playing: boolean): boolean {
+  run(p: Player, cmd: InputMsg, brushes: readonly Brush[], now: number, playing: boolean, combat = playing): boolean {
     if (!p.alive) return false;
     p.yaw = cmd.yaw;
     p.pitch = cmd.pitch;
@@ -32,7 +32,7 @@ export class ArenaStep {
     p.ads = damp(p.ads, cmd.ads && !blade && !st.reload ? 1 : 0, 19, TICK_DT);
     p.tickWeapons(TICK_DT, now);
     if (cmd.reload || !blade && !st.mag && st.cooldown <= 0) p.tryReload();
-    if (!cmd.fire || p.switchTimer > 0 || st.cooldown > 0 || st.reload > 0 || (!blade && !st.mag)) return false;
+    if (!combat || !cmd.fire || p.switchTimer > 0 || st.cooldown > 0 || st.reload > 0 || (!blade && !st.mag)) return false;
     p.spawnProtect = 0;
     this.yaw = p.yaw + p.punchY;
     this.pitch = p.pitch + p.punchP;

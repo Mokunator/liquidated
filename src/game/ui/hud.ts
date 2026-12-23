@@ -125,7 +125,7 @@ class TeamHud {
         : snap.phase === 'countdown' ? `Match starts in ${seconds}s` : '');
       const winner = !results || this.scoreE === this.scoreC ? '' : this.scoreE > this.scoreC ? 'emerald' : 'crimson';
       if (this.title.className !== winner) this.title.className = winner;
-      setText(this.title, !results ? 'Team Deathmatch' : winner === 'emerald' ? 'Emerald wins'
+      setText(this.title, !results ? 'Team Deathmatch' : winner === 'emerald' ? 'Gold wins'
         : winner === 'crimson' ? 'Crimson wins' : 'Tie game');
       setText(this.detail, results ? `Next round in ${seconds}s` : `${snap.arena} · ${snap.humans}/${SEATS} players`);
     }
@@ -176,7 +176,7 @@ class TeamHud {
       const name = this.names[actor.id] || `Player ${actor.id + 1}`;
       const cells = row.cells;
       setText(cells[0]!, mine ? `YOU · ${name}` : name);
-      setText(cells[1]!, actor.team === 'emerald' ? 'Emerald' : 'Crimson');
+      setText(cells[1]!, actor.team === 'emerald' ? 'Gold' : 'Crimson');
       setText(cells[2]!, String(actor.kills));
       setText(cells[3]!, String(actor.deaths));
       setText(cells[4]!, String(actor.headshots));

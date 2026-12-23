@@ -220,7 +220,7 @@ export class Game implements Simulation {
   // Pointer lock and Web Audio need the original click, before guest sign-in.
   private arm = (): void => {
     this.arming = true;
-    this.audio.startMusic('combat');
+    this.audio.unlock();
     if (!this.mobile) void this.input.requestLock();
   };
 

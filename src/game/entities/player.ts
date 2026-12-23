@@ -77,7 +77,7 @@ export class Player {
   deaths = 0;
   headshots = 0;
   damageDealt = 0;
-  accent = 0x00e676;
+  accent = 0xefb50e;
   respawn = 0;
   spawnProtect = 0;
   stepDistance = 0;

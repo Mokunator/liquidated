@@ -171,9 +171,13 @@ export class GameAudio {
   weaponUnlock(): void { this.emit('unlock', 0.34); }
   levelUp(): void { this.emit('level', 0.47); }
 
-  startMusic(mood: Mood): void {
+  unlock(): void {
     if (!this.context && typeof AudioContext !== 'undefined') this.init();
     this.setMusicPaused(false);
+  }
+
+  startMusic(mood: Mood): void {
+    this.unlock();
     this.setMusicMood(mood);
   }
 

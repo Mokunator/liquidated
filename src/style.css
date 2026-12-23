@@ -25,10 +25,10 @@
 
 :root {
   color-scheme: dark;
-  --mint: #00e676;
-  --pale: #83ffbd;
+  --mint: #efb50e;
+  --pale: #ffe08a;
   --ink: #090a0f;
-  --gold: #f7cb79;
+  --gold: #efb50e;
   --line: #d0e1ff28;
   --soft: #b6c2cd;
   --red: #ff6c63;
@@ -150,7 +150,7 @@ h1, h2, .wordmark, .cta, #countdown, #kill-name, #round-banner {
   height: clamp(58px, 7.3vh, 82px);
   padding-inline: clamp(20px, 1.7vw, 36px);
   background: var(--mint);
-  color: #061b15;
+  color: #1a1204;
   font-size: clamp(28px, 3.7vh, 44px);
   letter-spacing: 0.015em;
   clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
@@ -193,9 +193,9 @@ input[role='switch']:checked::before { transform: translateX(18px); background: 
 #rotate-prompt .outline { justify-content: center; max-width: 230px; }
 
 @media (hover: hover) {
-  .cta:hover:not(:disabled) { background: #57ffa0; }
+  .cta:hover:not(:disabled) { background: #ffd24a; }
   .cta:hover .icon { transform: translateX(4px); }
-  .outline:hover, .square:hover, button.glass:hover { border-color: #73efa9a6; color: var(--pale); }
+  .outline:hover, .square:hover, button.glass:hover { border-color: #efb50ea6; color: var(--pale); }
 }
 @media (max-height: 600px) and (orientation: landscape) {
   :root { --pad: 3.5vw; --header: clamp(44px, 11.8vh, 64px); }

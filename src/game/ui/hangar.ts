@@ -5,7 +5,7 @@ import { canvas, randomSequence, texture } from '../maps/materials.ts';
 import { panorama } from '../maps/skyline.ts';
 
 const INK = 0x101820, STEEL = 0x39495b, TRIM = 0x758ba1, PLATE = 0x253341;
-const TEAL = 0x00e676, GOLD = 0xeda83e;
+const TEAL = 0xefb50e, GOLD = 0xefb50e;
 
 /** Draw the actual cover layout with the player's starting direction facing up. */
 function briefing(id: ArenaId): HTMLCanvasElement {
@@ -20,12 +20,12 @@ function briefing(id: ArenaId): HTMLCanvasElement {
     c.scale(-0.215, -0.215);
     for (const b of buildBrushes(id)) {
       if (b.piece === 'floor' || b.miny > 100) continue;
-      c.fillStyle = b.kind === 'wall' ? '#487485' : b.kind === 'metal' ? '#86afbf' : '#296158';
+      c.fillStyle = b.kind === 'wall' ? '#487485' : b.kind === 'metal' ? '#86afbf' : '#6a5420';
       c.fillRect(b.minx, b.minz, b.maxx - b.minx, b.maxz - b.minz);
     }
     c.restore();
     c.lineWidth = 2;
-    c.strokeStyle = '#91ffe38a';
+    c.strokeStyle = '#efb50e8a';
     for (const radius of [53, 100, 146]) {
       c.beginPath(); c.arc(164, 168, radius, 0, Math.PI * 2); c.stroke();
     }
@@ -33,14 +33,14 @@ function briefing(id: ArenaId): HTMLCanvasElement {
     for (const [x, y] of [[136, 75], [236, 132], [90, 106]] as const) {
       c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill();
     }
-    c.fillStyle = '#62ffbc';
+    c.fillStyle = '#efb50e';
     c.beginPath(); c.moveTo(164, 265); c.lineTo(175, 286); c.lineTo(164, 282); c.lineTo(153, 286); c.fill();
     c.fillRect(329, 108, 52, 5);
     c.font = 'bold 33px Arial';
     c.fillStyle = '#ddf8ff';
     ARENAS[id].toUpperCase().split(' ').forEach((line, i) => c.fillText(line, 328, 156 + 38 * i, 167));
     c.font = 'bold 19px monospace';
-    c.fillStyle = '#76d1c1';
+    c.fillStyle = '#e0b15a';
     c.fillText(id === 'apex' ? 'HELIPAD' : 'COURTYARD', 330, 230);
   });
 }
@@ -61,11 +61,11 @@ function terminal(parent: THREE.Group, side: number, max: number) {
   screen.position.z = 0.051;
   const sweep = canvas(256, 256, c => {
     const glow = c.createConicGradient(0, 128, 128);
-    glow.addColorStop(0.78, '#00e67600');
-    glow.addColorStop(1, '#00e67699');
+    glow.addColorStop(0.78, '#efb50e00');
+    glow.addColorStop(1, '#efb50e99');
     c.fillStyle = glow;
     c.fillRect(0, 0, 256, 256);
-    c.fillStyle = '#8bffcf';
+    c.fillStyle = '#ffe08a';
     c.fillRect(128, 127, 128, 2);
   });
   const radar = new THREE.Mesh(new THREE.CircleGeometry(0.365, 48),
