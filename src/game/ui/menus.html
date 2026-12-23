@@ -1,5 +1,8 @@
 <main id="landing" class="viewport">
   <div class="stage"></div>
+  <button class="install-game hidden" data-install type="button">
+    <svg class="icon"><use href="#i-install"/></svg>Add to Home Screen
+  </button>
   <div class="entry">
     <div class="kicker"><img alt="" src="/mark.webp"> Free browser shooter</div>
     <h1>LIQUIDATED<span>.</span></h1>
@@ -208,6 +211,13 @@
     <div class="glass drawer">
       <h2>Settings</h2>
       <div class="scroll">
+        <button class="install-game hidden" data-install type="button">
+          <svg class="icon"><use href="#i-install"/></svg>Add to Home Screen
+        </button>
+        <label class="setting hidden" id="fullscreen-setting">Full screen on play<input id="fullscreen" type="checkbox" role="switch"></label>
+        <label class="setting touch-only">Button size <output id="button-size-val"></output>
+          <input id="button-size" type="range" min="0.85" max="1.15" step="0.05" value="1"></label>
+        <label class="setting touch-only">Left fire button<input id="left-fire" type="checkbox" role="switch"></label>
         <label class="setting">Graphics
           <select id="quality">
             <option value="auto">Auto</option>
@@ -238,7 +248,8 @@
           <dt>Scores / menu</dt><dd>Tab / Esc</dd>
           <dt>Quick buy in the Gauntlet</dt><dd>B</dd>
         </dl>
-        <p class="note">Land a slide and jump out of it before you slow down. Each hop keeps your speed.</p>
+        <p class="note desktop-only">Land a slide and jump out of it before you slow down. Each hop keeps your speed.</p>
+        <p class="note touch-only">Drag on the left to move and on the right to aim. Push the stick all the way, tap ↓ to slide, then ↑ to hop.</p>
       </div>
     </div>
     <div class="stage"></div>
@@ -282,7 +293,27 @@
     <button id="room-cancel" class="outline" type="button">Cancel</button>
   </section>
 </div>
-<div id="rotate-prompt" class="overlay hidden">
-  <h2>Rotate to landscape</h2><p>Turn your phone sideways to play.</p>
+<dialog id="install-help" class="glass modal" aria-labelledby="install-title">
+  <form method="dialog">
+    <button class="square close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+  </form>
+  <div class="kicker"><img src="/mark.webp" alt="">LIQUIDATED</div>
+  <h2 id="install-title">Add to Home Screen</h2>
+  <p>Launch from your Home Screen to play without the browser tabs and address bar.</p>
+  <ol id="install-apple" class="hidden">
+    <li>In <b>Safari</b>, open <b>Share</b> <svg class="icon"><use href="#i-share"/></svg>. It may be under <b>More (…)</b>.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+    <li>Leave <b>Open as Web App</b> on if shown, then tap <b>Add</b>.</li>
+  </ol>
+  <ol id="install-android" class="hidden">
+    <li>Open this page in <b>Chrome</b> and tap the <b>⋮</b> menu.</li>
+    <li>Choose <b>Add to Home screen</b> or <b>Install app</b>.</li>
+    <li>Tap <b>Install</b>, then launch <b>LIQUIDATED</b> from its icon.</li>
+  </ol>
+</dialog>
+<div id="rotate-prompt" class="overlay hidden" role="status">
+  <svg class="icon"><use href="#i-landscape"/></svg>
+  <h2>Turn your phone</h2>
+  <p>Play in landscape. If the screen stays upright, turn off rotation lock.</p>
   <button id="rotate-cancel" class="outline">Exit to lobby</button>
 </div>

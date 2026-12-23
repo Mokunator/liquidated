@@ -37,6 +37,9 @@
   <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C9 8 6 7 7 4s5 1 5 4c0-3 4-7 5-4s-2 4-5 4"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M3 4h18v13H11l-6 5v-5H3zM8 9h8M8 13h5"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 14 4-4M8 11l-3 3a4 4 0 0 0 5 5l3-3m3-3 3-3a4 4 0 0 0-5-5l-3 3"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6M9 17h4M18 2v8m-4-4h8"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M8 9H4v12h16V9h-4M12 14V2m-4 4 4-4 4 4"/></symbol>
+  <symbol id="i-landscape" viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="12" rx="2"/><path d="M18.5 14v2M5 5a10 10 0 0 1 14 0m0-3v4h-4"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2q0-5 7-5t7 5v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 5v2"/></symbol>
   <symbol id="i-swords" viewBox="0 0 24 24"><path d="M3 3h4l11 11-3 3L4 7zM21 3h-4l-4 4m-3 3-4 4 3 3 4-4M4 14l6 6m-4-3-3 4m17-7-6 6m4-3 3 4"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M14 1 4 14h7l-1 9 10-13h-7z" fill="currentColor" stroke="none"/></symbol>

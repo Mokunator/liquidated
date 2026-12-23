@@ -4,6 +4,7 @@ import { GameAudio } from './game/audio/audio.ts';
 import { Input } from './game/engine/input.ts';
 import { applyViewportCss, isTouchDevice } from './game/engine/mobile.ts';
 import { Account } from './game/persistence/account.ts';
+import { PhoneScreen } from './game/ui/phone.ts';
 import { bindLanding } from './landing.ts';
 import icons from './game/ui/icons.svg?raw';
 import menus from './game/ui/menus.html?raw';
@@ -26,6 +27,7 @@ const account = new Account(signal);
 const input = new Input(canvas);
 input.mobile = isTouchDevice();
 document.body.classList.toggle('touch', input.mobile);
+const phone = input.mobile ? new PhoneScreen(signal) : undefined;
 applyViewportCss();
 const audio = new GameAudio();
 let game: Game | undefined;
@@ -66,7 +68,7 @@ async function enter(): Promise<void> {
     const [{ Game }] = await Promise.all([preload(), stage]);
     if (!preview || signal.aborted) return;
     preview.stop();
-    game = new Game({ lifetime, preview, input, audio, account });
+    game = new Game({ lifetime, preview, input, audio, account, phone });
     game.start();
     boot.classList.add('hidden');
   } catch (error) { failed(error); }
@@ -83,10 +85,12 @@ if (document.body.classList.contains('landing')) {
   ui.addEventListener('pointerdown', () => { void preload().catch(failed); }, { once: true, signal });
   bindLanding(enter, signal, account, invited(), {
     arm() {
-      if (!input.mobile) void input.requestLock();
+      if (phone) void phone.enter();
+      else void input.requestLock();
       audio.unlock();
     },
     cancel() {
+      phone?.leave();
       if (input.pointerLocked) document.exitPointerLock();
       audio.stopMusic();
     },

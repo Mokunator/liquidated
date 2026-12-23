@@ -1,10 +1,19 @@
-.touch {
-  --hit: clamp(42px, 11.8vh, 62px);
+.touch #ui {
+  --field-height: calc(var(--app-h, 100dvh) - var(--st) - var(--sb));
+  --base-hit: clamp(44px, var(--field-height) * 0.125, 62px);
+  --hit: clamp(42px, var(--base-hit) * var(--button-size, 1), min(72px, 8vw, (var(--field-height) - 60px) / 4));
   --fire: calc(var(--hit) * 1.46);
+  --left-trigger: max(4vw, calc(var(--sl) + 10px));
+  --touch-left: max(14px, calc(var(--sl) + 8px));
+  --touch-right: max(14px, calc(var(--sr) + 8px));
+  --touch-floor: max(10px, calc(var(--sb) + 5px));
+  --slot-space: calc(var(--hit) * 1.5 + 14px);
 }
 #touch {
-  --floor: max(var(--sb), 10px);
-  --edge: max(var(--sr), 2.5vw);
+  --floor: var(--touch-floor);
+  --edge: max(var(--touch-right), 2.5vw);
+  /* The jump & fire pair must fit below Pause, even with the browser bars up. */
+  --fire-base: min(var(--floor) + 2 * var(--hit), 100% - var(--st) - 56px - 2.74 * var(--hit));
   position: absolute;
   inset: 0;
   touch-action: none;
@@ -21,7 +30,7 @@
   background: #08162555;
   box-shadow: inset 0 0 10px #0915254a;
 }
-#stick-rest { left: max(13vw, calc(var(--sl) + 66px)); top: 67%; opacity: 0.7; }
+#stick-rest { left: max(13vw, calc(var(--sl) + 64px)); top: min(67%, 100% - var(--floor) - 96px); opacity: 0.7; }
 #stick:not(.show) { display: none; }
 #stick.sprint { border-color: var(--mint); }
 #stick i, #stick-rest i {
@@ -52,9 +61,9 @@
 #touch button svg { width: 53%; height: 53%; }
 #touch-actions button svg { fill: currentColor; }
 #touch #btn-fire, #touch #btn-fire-left { width: var(--fire); height: var(--fire); border: 2px solid white; }
-#btn-fire-left { left: max(4vw, var(--sl)); top: 24%; }
-#btn-fire { right: var(--edge); bottom: calc(var(--floor) + 2 * var(--hit)); }
-#btn-jump { right: calc(var(--edge) + var(--hit) * 0.1); bottom: calc(var(--floor) + 3.74 * var(--hit)); }
+#btn-fire-left { left: var(--left-trigger); top: clamp(var(--st) + 54px, 24%, 100% - var(--floor) - 150px - var(--fire)); }
+#btn-fire { right: var(--edge); bottom: var(--fire-base); }
+#btn-jump { right: calc(var(--edge) + var(--hit) * 0.1); bottom: calc(var(--fire-base) + 1.74 * var(--hit)); }
 #btn-ads { right: calc(var(--edge) + var(--hit) * 1.93); bottom: calc(var(--floor) + 2.9 * var(--hit)); }
 #btn-crouch { right: calc(var(--edge) + var(--hit) * 1.93); bottom: calc(var(--floor) + 1.43 * var(--hit)); }
 #btn-reload { right: calc(var(--edge) + var(--hit) * 3.36); bottom: calc(var(--floor) + 1.43 * var(--hit)); }
@@ -62,7 +71,7 @@
 #weapon-slots button[data-slot] {
   position: static;
   width: var(--hit);
-  height: max(34px, var(--hit) * 0.8);
+  height: max(40px, var(--hit) * 0.86);
   border-radius: 5px;
   background-color: #0a111cc7;
   border-color: #d9e8fe66;
@@ -71,7 +80,14 @@
 #weapon-slots button[data-slot].on { color: var(--mint); border-color: currentColor; }
 #hud:is(.dead, .results) ~ #touch > :is(#touch-actions, #weapon-slots, #btn-fire-left, #stick-rest, #stick) { display: none; }
 
-.touch #hud { --gutter: 14px; --floor: max(var(--sb), 10px); }
+.touch #hud { --gutter: 14px; --floor: var(--touch-floor); }
+.touch #combat-hud button { touch-action: none; -webkit-touch-callout: none; }
+.touch #board .board-body { touch-action: pan-y; }
+.touch #pause-menu, .touch #match-end, .touch #buy-menu {
+  padding: max(6px, var(--st)) var(--touch-right) var(--floor) var(--touch-left);
+  grid-template-rows: minmax(0, 1fr);
+}
+.touch #match-end .modal { max-height: 100%; overflow-y: auto; }
 .touch #top-center { top: max(8px, var(--st)); }
 .touch #scoreline { grid-template-columns: 1fr 44px 1fr; font-size: 15px; padding: 0 6px; clip-path: none; border: 0; border-radius: 4px; }
 .touch #round-timer { padding: 7px 0; font-size: 1em; }
@@ -84,7 +100,13 @@
 .touch #kill-banner { bottom: max(17%, calc(var(--sb) + 48px)); }
 .touch #kill-name { font-size: clamp(16px, 4.5vh, 26px); }
 .touch .kill-info { font-size: 10px; gap: 7px; margin-top: 2px; }
-.touch #killfeed { top: max(10px, var(--st)); right: max(calc(var(--sr) + 52px), 66px); gap: 3px; }
+.touch #killfeed {
+  top: max(10px, var(--st));
+  right: calc(var(--touch-right) + 48px);
+  max-width: calc(50% - 170px - var(--touch-right) - 58px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
 .touch .feed-item:nth-child(n+3) { display: none; }
 .touch #bottom-left, .touch #bottom-right { gap: 4px 10px; padding: 7px 10px; }
 .touch #bottom-left { grid-template-columns: 59px 49px; }
@@ -105,25 +127,62 @@
   background: #081220bf;
   border: 1px solid #e1ecff45;
   pointer-events: auto;
-  touch-action: manipulation;
 }
 .touch #buy-btn b { font-size: 17px; }
-.touch #pause-btn { right: max(var(--sr), var(--gutter)); width: 39px; }
+.touch #buy-btn, .touch #board-toggle { left: var(--touch-left); }
+.touch #pause-btn { right: var(--touch-right); width: 39px; }
 .touch #pause-btn .icon { width: 16px; }
-#chat-btn { position: absolute; z-index: 4; left: calc(max(var(--sl), 14px) + 68px); top: max(8px, var(--st)); width: 39px; height: 39px; display: grid; place-items: center; border-radius: 5px; background: #081220bf; border: 1px solid #e1ecff45; pointer-events: auto; }
+#chat-btn { position: absolute; z-index: 4; left: calc(var(--touch-left) + 68px); top: max(8px, var(--st)); width: 39px; height: 39px; display: grid; place-items: center; border-radius: 5px; background: #081220bf; border: 1px solid #e1ecff45; pointer-events: auto; }
 #chat-btn .icon { width: 17px; height: 17px; }
-.touch #boosts { bottom: auto; top: 56px; left: max(var(--sl), 14px); }
+.touch #boosts { bottom: auto; top: max(56px, calc(var(--st) + 48px)); left: var(--touch-left); }
 .touch .boost { min-width: 0; font-size: 11px; padding: 5px 9px 7px 7px; }
-.touch #bottom-left { left: calc(50% - 108px); transform: translateX(-100%); }
-.touch #bottom-right { right: auto; left: calc(50% + 108px); }
-.touch #match-chat { bottom: auto; top: 62px; left: calc(max(4vw, var(--sl)) + var(--fire) + 12px); width: 30vw; }
+.touch #bottom-left { left: calc(50% - var(--slot-space)); transform: translateX(-100%); }
+.touch #bottom-right { right: auto; left: calc(50% + var(--slot-space)); }
+.touch #match-chat { bottom: auto; top: 62px; left: calc(var(--left-trigger) + var(--fire) + 12px); width: 30vw; }
+.touch #invite-card { z-index: 2; width: max-content; }
+@media (max-height: 600px) {
+  .touch #score-strip { width: min(46vw, 340px, 100% - 2 * (var(--touch-left) + 116px)); }
+  .touch #match-alert, .touch #invite-card { top: max(17%, calc(var(--st) + 59px)); }
+  .touch #streak-call { top: max(26%, calc(var(--st) + 87px)); }
+}
 /* Results fill a phone, so the two buttons they would cover line up beside them. */
-.touch .results #board { left: max(var(--sl), var(--gutter)); right: calc(max(var(--sr), var(--gutter)) + 47px); width: auto; transform: translateY(-50%); }
-.touch .results #chat-btn { left: auto; right: max(var(--sr), var(--gutter)); top: calc(max(8px, var(--st)) + 47px); }
+.touch .results #board { left: var(--touch-left); right: calc(var(--touch-right) + 47px); width: auto; transform: translateY(-50%); }
+.touch .results #chat-btn { left: auto; right: var(--touch-right); top: calc(max(8px, var(--st)) + 47px); }
 .touch #hud.results #match-chat { top: auto; bottom: var(--floor); left: max(var(--sl), var(--gutter)); width: 62vw; }
-.touch #match-chat .chat-form { position: fixed; left: 22%; right: 22%; top: calc(max(8px, var(--st)) + 44px); z-index: 6; }
-@media (max-width: 700px) {
+.touch #match-chat .chat-form { position: fixed; left: 19%; right: 19%; top: min(25%, max(52px, var(--st) + 44px)); z-index: 6; }
+.touch #match-chat .chat-form input { height: 42px; }
+@container (max-width: 720px) or (max-height: 320px) {
   .touch #killfeed { display: none; }
   .touch #kill-name { font-size: 15px; }
+  .touch #bottom-left, .touch #bottom-right { gap: 2px 6px; padding: 4px 7px; }
+  .touch #bottom-left { grid-template-columns: 46px 42px; }
+  .touch .vital { gap: 3px; }
+  .touch .vital .icon { width: 13px; height: 13px; }
+  .touch .vital b, .touch #ammo b { font-size: 19px; }
+  .touch #weapon-name { font-size: 12px; }
   #btn-reload { right: calc(var(--edge) + var(--hit) * 3.14); }
+  #stick, #stick-rest { width: 80px; height: 80px; }
+  #stick-rest { top: min(67%, 100% - var(--floor) - 82px); }
+  /* Keep the second trigger between Scores and the stick without moving it across the screen. */
+  #touch #btn-fire-left {
+    --diameter: clamp(46px, var(--field-height) - 194px, var(--fire));
+    width: var(--diameter);
+    height: var(--diameter);
+    top: clamp(var(--st) + 54px, 24%, 100% - var(--floor) - 130px - var(--diameter));
+  }
+  .touch #boosts { left: calc(var(--left-trigger) + var(--fire) + 8px); }
+  .touch #boosts:has(.boost:not(.hidden)) ~ #match-chat:not(:focus-within) .chat-lines { visibility: hidden; }
+  .touch #invite-card > span { display: none; }
+}
+@container (max-height: 320px) {
+  .touch #hud.online #pause-menu .modal {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 10px 12px;
+  }
+  .touch #hud.online #pause-title { display: none; }
+  .touch #hud.online #pause-menu .modal > * { margin: 0; }
+  .touch #hud.online #pause-menu .modal > :not(.outline), #pause-invite.hidden + #pause-exit { grid-column: 1 / -1; }
+  .touch #hud.online #pause-menu .outline { height: 40px; padding: 0 10px; }
 }

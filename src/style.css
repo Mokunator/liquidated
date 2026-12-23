@@ -76,8 +76,13 @@ body.landing #menu, body:not(.landing) #landing, body.lobby #hud { display: none
   top: var(--app-y, 0);
   width: var(--app-w, 100vw);
   height: var(--app-h, 100dvh);
+  transform-origin: 0 0;
+  transform: var(--app-transform, none);
 }
 #game { display: block; touch-action: none; }
+.touch.lobby #game { touch-action: pinch-zoom; }
+/* Safari zooms the whole page when a smaller field takes focus. */
+.touch input[type='text'], .touch select, .touch #match-chat .chat-form input { font-size: 16px; }
 #boot, noscript {
   position: fixed;
   inset: 0;
@@ -190,6 +195,8 @@ input[role='switch']::before {
 input[role='switch']:checked { background: var(--mint); }
 input[role='switch']:checked::before { transform: translateX(18px); background: var(--ink); }
 #rotate-prompt { z-index: 20; align-content: center; padding: 24px; text-align: center; gap: 16px; background: #090a0fe6; }
+#rotate-prompt .icon { width: 64px; height: 64px; color: var(--mint); }
+#rotate-prompt p { max-width: 295px; line-height: 1.5; color: var(--soft); }
 #rotate-prompt .outline { justify-content: center; max-width: 230px; }
 
 @media (hover: hover) {

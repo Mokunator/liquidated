@@ -1,3 +1,58 @@
+/* Phone layouts follow the visible game area, including changes to browser bars. */
+.touch #ui { container-type: size; }
+.install-game {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #efb50e70;
+  border-radius: 6px;
+  background: #090f19ed;
+  color: var(--pale);
+  font-size: 13px;
+  font-weight: 650;
+}
+.install-game .icon { color: var(--mint); width: 18px; }
+.install-game:hover, .install-game:focus-visible { border-color: var(--mint); background: #231e12; }
+#landing .install-game {
+  position: absolute;
+  top: max(12px, calc(var(--st) + 8px));
+  right: max(16px, calc(var(--sr) + 12px));
+}
+.drawer .install-game { width: 100%; margin-bottom: 8px; }
+.touch .setting { min-height: 44px; font-size: 14px; }
+.touch .setting input[type='range'] { height: 28px; }
+#install-help {
+  width: min(460px, calc(100% - var(--sl) - var(--sr) - 32px));
+  max-height: calc(var(--app-h, 100dvh) - var(--st) - var(--sb) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 4vw, 26px);
+  background: linear-gradient(125deg, #131d29, #090d14);
+  color: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+}
+#install-help::backdrop { background: #040912cd; backdrop-filter: blur(6px); }
+#install-help .close { width: 40px; height: 40px; }
+#install-help .kicker img { width: 30px; }
+#install-help h2 { margin: 12px 0 8px; font-size: clamp(28px, 8vw, 38px); }
+#install-help p { color: var(--soft); }
+#install-help ol { padding-left: 1.4em; margin: 16px 0 0; }
+#install-help li { padding-left: 4px; }
+#install-help li + li { margin-top: 9px; }
+#install-help li::marker { color: var(--mint); font-weight: 700; }
+#install-help li .icon { vertical-align: text-bottom; color: var(--pale); }
+@media (max-height: 360px) {
+  #install-help { padding: 14px 18px; font-size: 14px; }
+  #install-help .kicker { display: none; }
+  #install-help h2 { margin: 2px 42px 10px 0; font-size: 26px; }
+  #install-help ol { margin-top: 10px; }
+  #install-help li + li { margin-top: 5px; }
+}
+
 /* Phones held sideways */
 @media (max-height: 600px) and (orientation: landscape) {
   #menu { --bottom: max(2.2vh, var(--sb)); --gap: clamp(8px, 2.2vh, 14px); }
@@ -113,6 +168,29 @@
   .profile-grid b { font-size: 18px; }
   .link-wallet { margin-top: 10px; padding: 10px 12px; }
   .text-link { margin-top: 10px; font-size: 12px; }
+  .touch #landing:has(.install-game:not(.hidden)) .stage { margin-top: calc(var(--st) + 54px); }
+  .touch .entry {
+    top: calc((100% + var(--st) - var(--sb)) / 2);
+    left: max(7.5vw, calc(var(--sl) + 10px));
+    max-height: calc(100% - var(--st) - var(--sb) - 12px);
+    max-width: 58%;
+    padding: 3px;
+    overflow: auto;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+  .touch .entry h1 { font-size: min(11.5vw, calc(var(--app-h, 100dvh) * 0.23)); }
+  .touch #land-auth, .touch .invite-preview { width: clamp(232px, 36vw, 290px); }
+  .touch #land-join { min-height: 44px; }
+  .touch #land-play { min-height: 40px; }
+  .touch .social { left: auto; right: max(3vw, calc(var(--sr) + 12px)); }
+  .touch #landing:has(.invite-preview:not(.hidden)) #land-copy { display: none; }
+  .touch .invite-preview { margin-top: 8px; }
+}
+@container (max-height: 320px) {
+  .touch .entry .kicker, .touch #land-copy { display: none; }
+  .touch .entry h1 { margin-bottom: 10px; }
+  .touch .entry:has(.invite-preview:not(.hidden)) #land-online { display: none; }
 }
 @media (max-width: 760px) and (orientation: landscape) {
   .tab .icon, .wordmark img, #mute { display: none; }
@@ -129,6 +207,13 @@
   }
   #landing .stage { grid-column: 1; height: 50vh; margin-top: 2vh; }
   .entry { top: auto; bottom: max(calc(5vh + var(--sb)), 40px); left: 50%; width: min(90%, 450px); transform: translateX(-50%); }
+  .touch #landing:has(.install-game:not(.hidden)) .stage { margin-top: calc(var(--st) + 54px); height: 44%; }
+  .touch .entry {
+    max-height: calc(100% - var(--st) - var(--sb) - 112px);
+    overflow: auto;
+    pointer-events: auto;
+    scrollbar-width: none;
+  }
   .entry .kicker { font-size: 11px; gap: 8px; }
   .entry .kicker img { width: 36px; }
   .entry h1 { font-size: min(19.8vw, 98px); }

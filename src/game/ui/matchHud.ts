@@ -1,6 +1,7 @@
 import type { FighterSnap, LobbyPlayer, MatchReward, RoomInfo, SnapshotMsg } from '../../net/protocol.ts';
 import { itemOf, RARITY_COLORS, SLOT_NAME } from '../cosmetics/catalog.ts';
 import { RESPAWN_TIME } from '../constants.ts';
+import { viewportSize } from '../engine/mobile.ts';
 import type { Frame } from '../engine/portrait.ts';
 import type { Player } from '../entities/player.ts';
 import { ARENAS } from '../maps/map.ts';
@@ -320,7 +321,10 @@ export class MatchHud {
 
   private measure(): void {
     const r = this.killerView.getBoundingClientRect(), base = el('game').getBoundingClientRect();
-    this.window = r.width ? { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height } : null;
+    const { scale } = viewportSize();
+    this.window = r.width ? {
+      x: (r.left - base.left) * scale, y: (r.top - base.top) * scale, w: r.width * scale, h: r.height * scale,
+    } : null;
   }
 
   private hideDeath(): void {

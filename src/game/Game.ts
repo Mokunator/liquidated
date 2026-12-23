@@ -11,7 +11,7 @@ import type { Input } from './engine/input.ts';
 import { FrameLoop, type Simulation } from './engine/loop.ts';
 import { MatchClock } from './engine/match.ts';
 import { clamp, damp } from './engine/math.ts';
-import { isPortrait, viewportSize } from './engine/mobile.ts';
+import { applyViewportCss, isPortrait, viewportSize, watchViewport } from './engine/mobile.ts';
 import type { Renderer } from './engine/renderer.ts';
 import { TouchControls } from './engine/touch.ts';
 import type { Bot } from './entities/bots.ts';
@@ -31,6 +31,7 @@ import { Hud } from './ui/hud.ts';
 import { LoadoutPicker } from './ui/loadout.ts';
 import type { LobbyScene } from './ui/lobby.ts';
 import { Menus } from './ui/menus.ts';
+import type { PhoneScreen } from './ui/phone.ts';
 import { QuickBuy } from './ui/quickBuy.ts';
 import { Thumbnails } from './ui/thumbs.ts';
 import { BOSS_SHOCKWAVE } from './weapons/ballistics.ts';
@@ -59,6 +60,7 @@ export class Game implements Simulation {
   private readonly chat: Chat;
   private readonly mobile: boolean;
   private readonly input: Input;
+  private readonly phone?: PhoneScreen;
   private readonly touch?: TouchControls;
   private readonly renderer: Renderer;
   private readonly view: Viewmodel;
@@ -84,11 +86,12 @@ export class Game implements Simulation {
   private lastY = 0;
   /** The outfit changed since the first-person arms and guns were last dressed. */
   private stale = true;
+  private pendingStart?: () => void;
   private waitingForLandscape = false;
   private backgrounded = false;
   private hardcore = false;
 
-  constructor(shared: { preview: Preview; lifetime: AbortController; account: Account; input: Input; audio: GameAudio }) {
+  constructor(shared: { preview: Preview; lifetime: AbortController; account: Account; input: Input; audio: GameAudio; phone?: PhoneScreen }) {
     this.lifetime = shared.lifetime;
     this.account = shared.account;
     this.audio = shared.audio;
@@ -97,6 +100,7 @@ export class Game implements Simulation {
     this.renderer.camera.rotation.order = 'YXZ';
     this.input = shared.input;
     this.mobile = this.input.mobile;
+    this.phone = shared.phone;
     const { signal } = this.lifetime;
     if (this.mobile) this.touch = new TouchControls(this.input, signal);
     const { w, h } = viewportSize();
@@ -115,7 +119,10 @@ export class Game implements Simulation {
       dressed: () => { this.stale = true; },
     });
     this.chat = new Chat(el('match-chat'), 'match', (channel, text) => this.online.say(channel === 'team', text), signal);
-    this.chat.onTyping = () => this.input.reset();
+    this.chat.onTyping = typing => {
+      this.input.reset();
+      this.touch?.setVisible(this.input.enabled && !typing);
+    };
     this.hud.match.notice = text => this.chat.notice(text);
     const picker = new LoadoutPicker(this.choose, signal);
     this.online = new OnlineGame({
@@ -131,7 +138,7 @@ export class Game implements Simulation {
       this.audio.drawClick();
     }, signal);
     this.bind(this.renderer.canvas, signal);
-    this.syncUI();
+    this.resize();
     this.diagnostics();
   }
 
@@ -197,9 +204,7 @@ export class Game implements Simulation {
       this.dragId = -1;
       this.lobby.releaseDrag();
     }, { signal });
-    window.addEventListener('resize', this.resize, { signal });
-    window.visualViewport?.addEventListener('resize', this.resize, { signal });
-    window.visualViewport?.addEventListener('scroll', this.resize, { signal });
+    watchViewport(this.resize, signal);
     window.addEventListener('blur', () => {
       if (this.mobile && this.playing && !this.clock.paused) this.backgrounded = true;
       this.pause();
@@ -212,7 +217,8 @@ export class Game implements Simulation {
       if (document.hidden) {
         if (this.mobile && this.playing && !this.clock.paused) this.backgrounded = true;
         this.pause();
-      } else if (this.backgrounded && this.playing && !this.shop.open) {
+      } else if (this.pendingStart || this.waitingForLandscape) this.resize();
+      else if (this.backgrounded && this.playing && !this.shop.open) {
         if (isPortrait()) this.waitingForLandscape = true;
         else this.resume();
       }
@@ -258,17 +264,28 @@ export class Game implements Simulation {
   private arm = (): void => {
     this.arming = true;
     this.audio.unlock();
-    if (!this.mobile) void this.input.requestLock();
+    if (this.phone) void this.phone.enter();
+    else void this.input.requestLock();
   };
 
   private cancelArm = (): void => {
     this.arming = false;
+    this.phone?.leave();
     this.release();
     this.audio.stopMusic();
   };
 
+  /** Don't take a seat (especially in Ranked) while the player can't see the match. */
+  private waitForRotation(start: () => void): boolean {
+    if (!this.mobile || !isPortrait()) return false;
+    this.pendingStart = start;
+    this.syncUI();
+    return true;
+  }
+
   join = (target: JoinTarget): void => {
     if (!this.account.profile || this.playing) { this.cancelArm(); return; }
+    if (this.waitForRotation(() => this.join(target))) return;
     this.arming = this.practice = this.clock.paused = false;
     this.input.reset();
     this.effects.reset();
@@ -290,7 +307,7 @@ export class Game implements Simulation {
         if (room.mode !== 'ranked') history.replaceState(null, '', `/play?join=${room.code}`);
         document.getElementById('hud')!.dataset.mode = room.mode;
       }
-      if (this.mobile && isPortrait()) {
+      if (this.mobile && isPortrait() && !this.clock.paused) {
         this.waitingForLandscape = true;
         this.pause();
       } else if (!this.input.lookActive || document.hidden) this.pause();
@@ -303,8 +320,16 @@ export class Game implements Simulation {
     const { w, h } = viewportSize();
     this.view.setAspect(w / h);
     this.lobby.setAspect(w / h);
-    if (this.mobile && isPortrait()) this.pause();
-    else if (this.waitingForLandscape) this.resume();
+    if (this.mobile && isPortrait()) {
+      if (this.playing && !this.clock.paused) {
+        this.waitingForLandscape = true;
+        this.pause();
+      }
+    } else if (this.pendingStart && !document.hidden) {
+      const start = this.pendingStart;
+      this.pendingStart = undefined;
+      start();
+    } else if (this.waitingForLandscape) this.resume();
     this.syncUI();
   };
 
@@ -315,18 +340,26 @@ export class Game implements Simulation {
     const portrait = this.mobile && isPortrait();
     this.input.enabled = playing && !paused && !portrait;
     this.loop.setInteractive(this.input.enabled);
-    document.body.classList.toggle('lobby', lobby);
+    if (document.body.classList.contains('lobby') !== lobby) {
+      document.body.classList.toggle('lobby', lobby);
+      if (this.mobile) applyViewportCss();
+    }
     document.body.classList.toggle('cursor-free', !playing || paused);
     this.hud.setMenuVisible(lobby);
     document.getElementById('pause-menu')!.classList.toggle('hidden', !playing || !paused || this.shop.open || portrait);
     if (paused) this.chat.close();
     document.getElementById('pause-btn')!.classList.toggle('hidden', !this.mobile || !playing || paused || portrait);
-    document.getElementById('rotate-prompt')!.classList.toggle('hidden', !playing || !portrait);
-    this.touch?.setVisible(playing && !paused && !portrait);
+    document.getElementById('rotate-prompt')!.classList.toggle('hidden', !this.pendingStart && !(playing && portrait));
+    this.touch?.setVisible(this.input.enabled && !this.chat.typing);
   }
 
   private deploy = (practice = false): void => {
     if (!this.account.profile || this.playing) return;
+    if (this.phone) {
+      this.audio.unlock();
+      void this.phone.enter();
+      if (this.waitForRotation(() => this.deploy(practice))) return;
+    }
     this.practice = practice;
     this.menus.idle(false);
     this.pickups.build(this.selectArena(this.soloId), false);
@@ -350,11 +383,6 @@ export class Game implements Simulation {
     this.fire.equip();
     this.audio.startMusic('combat');
     this.objective();
-    if (this.mobile && isPortrait()) {
-      this.waitingForLandscape = true;
-      this.pause();
-      return;
-    }
     this.syncUI();
     this.capture();
   };
@@ -409,6 +437,9 @@ export class Game implements Simulation {
   };
 
   private leave = (): void => {
+    this.pendingStart = undefined;
+    this.arming = false;
+    this.phone?.leave();
     if (this.online.active) {
       this.online.leave();
       void this.account.reloadProfile().then(() => {
@@ -458,7 +489,7 @@ export class Game implements Simulation {
 
   simulate(dt: number): void {
     if (this.online.active) {
-      this.online.tick(this.input.enabled && this.input.lookActive, this.menus.autoFire);
+      this.online.tick(this.input.enabled && this.input.lookActive && !this.chat.typing, this.menus.autoFire);
       return;
     }
     if (!this.clock.playing || this.clock.paused || !this.input.lookActive) return;

@@ -85,7 +85,7 @@ export class Menus {
       location.replace('/');
     }, { signal });
     window.addEventListener('keydown', e => {
-      if (e.code !== 'Escape' || !document.body.classList.contains('lobby')) return;
+      if (e.code !== 'Escape' || !document.body.classList.contains('lobby') || el<HTMLDialogElement>('install-help').open) return;
       if (this.shop.checkingOut) this.shop.cancel();
       else if (account.profile) this.show('play');
     }, { signal });
@@ -156,7 +156,7 @@ export class Menus {
       if (saved !== null && Number(saved) >= Number(node.min) && Number(saved) <= Number(node.max)) node.value = saved;
       const apply = () => {
         set(node.valueAsNumber);
-        setText(el(`${id}-val`), id === 'vol' ? `${Math.round(node.valueAsNumber * 100)}%` :
+        setText(el(`${id}-val`), id === 'vol' || id === 'button-size' ? `${Math.round(node.valueAsNumber * 100)}%` :
           id === 'fov' ? `${node.value}°` : node.valueAsNumber.toFixed(2));
       };
       apply();
@@ -192,6 +192,10 @@ export class Menus {
     };
     toggle('autofire', 'autofire', input.mobile, v => this.autoFire = v);
     toggle('aim-assist', 'aimAssist', true, v => input.aimAssist = v);
+    if (input.mobile) {
+      bind('button-size', 'buttonSize', v => document.body.style.setProperty('--button-size', String(v)));
+      toggle('left-fire', 'leftFire', true, v => el('btn-fire-left').classList.toggle('hidden', !v));
+    }
   }
 
   // --- Making an agent ------------------------------------------------------

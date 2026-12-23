@@ -49,6 +49,7 @@ export class Renderer {
   private readonly fill = new THREE.DirectionalLight(0xafc8ff, 0.55);
   private readonly back = new THREE.DirectionalLight(0xffcc9e, 0.36);
   private readonly mobile = isTouchDevice();
+  private readonly surface = new THREE.Vector2();
   private auto = true;
   private slowFrames = 0;
   private sampledFrames = 0;
@@ -294,9 +295,13 @@ export class Renderer {
 
   resize(): void {
     const { w, h } = applyViewportCss();
+    const ratio = mobilePixelRatio() * this.resolution;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+    // Scrolling the visual viewport only moves the canvas. Don't reallocate it.
+    const { x, y } = this.renderer.getSize(this.surface);
+    if (x === w && y === h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(mobilePixelRatio() * this.resolution);
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;

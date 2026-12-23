@@ -12,10 +12,10 @@ class Contact {
   y = 0;
   gain = 1;
 
-  start(e: PointerEvent, gain = 1): void {
+  start(e: PointerEvent, x: number, y: number, gain = 1): void {
     this.id = e.pointerId;
-    this.x = e.clientX;
-    this.y = e.clientY;
+    this.x = x;
+    this.y = y;
     this.gain = gain;
   }
 }
@@ -42,6 +42,20 @@ export class TouchControls {
     this.root.addEventListener('pointerup', this.up, { signal });
     this.root.addEventListener('pointercancel', this.up, { signal });
     this.root.addEventListener('lostpointercapture', this.up, { signal });
+
+    // Safari can still start a page gesture between two independent controls.
+    // Let pointer events run; cancel only the browser's pinch and double tap.
+    const block = (event: Event) => {
+      if (this.visible && event.cancelable) event.preventDefault();
+    };
+    const options = { signal, passive: false, capture: true };
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+      document.addEventListener(type, block, options);
+    }
+    const multi = (event: TouchEvent) => { if (event.touches.length > 1) block(event); };
+    this.root.addEventListener('touchstart', multi, options);
+    this.root.addEventListener('touchmove', multi, options);
+    this.root.addEventListener('touchend', block, options);
   }
 
   setVisible(visible: boolean): void {
@@ -63,10 +77,12 @@ export class TouchControls {
     e.preventDefault();
     if (this.root.hasPointerCapture(e.pointerId) || e.isTrusted) this.root.setPointerCapture(e.pointerId);
     const input = this.input;
+    const view = viewportSize();
+    const x = (e.clientX - view.x) * view.scale, y = (e.clientY - view.y) * view.scale;
     switch (button?.id) {
       case 'btn-fire':
       case 'btn-fire-left':
-        (button.id === 'btn-fire' ? this.fire : this.leftFire).start(e);
+        (button.id === 'btn-fire' ? this.fire : this.leftFire).start(e, x, y);
         input.manualFire = input.firePressed = input.fireDown = true;
         return;
       case 'btn-ads':
@@ -91,25 +107,25 @@ export class TouchControls {
       case 'slot-3': input.weaponSlot = 3; return;
     }
     if (button) return;
-    const { x, y, w, h } = viewportSize();
-    if (e.clientX - x < w * 0.45) {
+    if (x < view.w * 0.45) {
       if (this.move.id !== -1) return;
-      this.move.start(e);
-      this.stick.style.left = `${e.clientX - x}px`;
-      this.stick.style.top = `${e.clientY - y}px`;
+      this.move.start(e, x, y);
+      this.stick.style.left = `${x}px`;
+      this.stick.style.top = `${y}px`;
       this.knob.style.transform = 'translate(-50%, -50%)';
       this.stick.classList.add('show');
       this.rest.classList.add('hidden');
     } else if (this.look.id === -1) {
       // Upper field sweeps quickly; a low thumb gives a precision drag.
-      this.look.start(e, e.clientY - y < h * 0.52 ? 1.25 : 0.85);
+      this.look.start(e, x, y, y < view.h * 0.52 ? 1.25 : 0.85);
     }
   };
 
   private drag = (e: PointerEvent): void => {
-    const id = e.pointerId;
+    const id = e.pointerId, view = viewportSize();
+    const x = (e.clientX - view.x) * view.scale, y = (e.clientY - view.y) * view.scale;
     if (id === this.move.id) {
-      const dx = e.clientX - this.move.x, dy = e.clientY - this.move.y;
+      const dx = x - this.move.x, dy = y - this.move.y;
       const len = Math.hypot(dx, dy);
       const visual = Math.min(1, RADIUS / (len || 1));
       const sprint = len >= RADIUS * SPRINT;
@@ -124,9 +140,9 @@ export class TouchControls {
       id === this.leftFire.id ? this.leftFire : null;
     if (!finger) return;
     const gain = finger.gain * (this.input.adsDown ? 0.62 : 1);
-    this.input.addLook((e.clientX - finger.x) * gain, (e.clientY - finger.y) * gain);
-    finger.x = e.clientX;
-    finger.y = e.clientY;
+    this.input.addLook((x - finger.x) * gain, (y - finger.y) * gain);
+    finger.x = x;
+    finger.y = y;
   };
 
   private up = (e: PointerEvent): void => {

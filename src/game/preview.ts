@@ -1,4 +1,4 @@
-import { viewportSize } from './engine/mobile.ts';
+import { viewportSize, watchViewport } from './engine/mobile.ts';
 import { Renderer } from './engine/renderer.ts';
 import { LobbyScene } from './ui/lobby.ts';
 
@@ -16,10 +16,7 @@ export class Preview {
     const { w, h } = viewportSize();
     this.lobby = new LobbyScene(w / h, this.renderer.renderer.capabilities.getMaxAnisotropy(), touch);
     if (!document.body.classList.contains('landing')) return;
-    const { signal } = this.lifetime;
-    window.addEventListener('resize', this.resize, { signal });
-    window.visualViewport?.addEventListener('resize', this.resize, { signal });
-    window.visualViewport?.addEventListener('scroll', this.resize, { signal });
+    watchViewport(this.resize, this.lifetime.signal);
     this.resize();
     this.frame = requestAnimationFrame(this.animate);
   }

@@ -7,9 +7,11 @@ export interface ViewportSize {
   h: number;
   x: number;
   y: number;
+  /** Visible game pixels per CSS pixel in a pointer event. */
+  scale: number;
 }
 
-const view: ViewportSize = { w: 1, h: 1, x: 0, y: 0 };
+const view: ViewportSize = { w: 1, h: 1, x: 0, y: 0, scale: 1 };
 
 export function viewportSize(): Readonly<ViewportSize> {
   return view;
@@ -17,16 +19,38 @@ export function viewportSize(): Readonly<ViewportSize> {
 
 export function applyViewportCss(): ViewportSize {
   const vv = window.visualViewport;
-  view.w = Math.max(1, Math.round(vv?.width ?? window.innerWidth));
-  view.h = Math.max(1, Math.round(vv?.height ?? window.innerHeight));
-  view.x = Math.round(vv?.offsetLeft ?? 0);
-  view.y = Math.round(vv?.offsetTop ?? 0);
+  // Pinching divides visualViewport dimensions by the page scale. Browser bars
+  // and keyboards genuinely reduce the available height; a zoom must not.
+  const zoom = document.body.classList.contains('touch') ? vv?.scale || 1 : 1;
+  const browsing = zoom !== 1 && document.body.classList.contains('lobby');
+  view.w = Math.max(1, Math.round(vv?.width ? vv.width * zoom : window.innerWidth));
+  view.h = Math.max(1, Math.round(vv?.height ? vv.height * zoom : window.innerHeight));
+  view.x = browsing ? 0 : vv?.offsetLeft ?? 0;
+  view.y = browsing ? 0 : vv?.offsetTop ?? 0;
+  // Leave menu zoom alone. In a match, keep the entire canvas and HUD in
+  // frame even if Safari had already zoomed before the player tapped Play.
+  view.scale = browsing ? 1 : zoom;
   const root = document.documentElement;
   root.style.setProperty('--app-w', `${view.w}px`);
   root.style.setProperty('--app-h', `${view.h}px`);
   root.style.setProperty('--app-x', `${view.x}px`);
   root.style.setProperty('--app-y', `${view.y}px`);
+  root.style.setProperty('--app-transform', view.scale === 1 ? 'none' : `scale(${1 / view.scale})`);
   return view;
+}
+
+/** Browser chrome, orientation and page scale can all change in a single frame. */
+export function watchViewport(resize: () => void, signal: AbortSignal): void {
+  let frame = 0;
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; resize(); });
+  };
+  window.addEventListener('resize', schedule, { signal });
+  window.addEventListener('pageshow', schedule, { signal });
+  document.addEventListener('fullscreenchange', schedule, { signal });
+  window.visualViewport?.addEventListener('resize', schedule, { signal });
+  window.visualViewport?.addEventListener('scroll', schedule, { signal });
+  signal.addEventListener('abort', () => cancelAnimationFrame(frame), { once: true });
 }
 
 export function isPortrait(): boolean {
