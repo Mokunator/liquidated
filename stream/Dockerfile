@@ -12,6 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     chromium \
+    dbus-x11 \
     ffmpeg \
     fonts-liberation \
     fonts-noto-core \
