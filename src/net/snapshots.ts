@@ -8,8 +8,8 @@ const HISTORY = 12;
 // A remote pose never needs another player's inventories or weapon clocks.
 // Keep the sampled buffer independent of the ring even when the cursor wraps.
 export type RemotePose = Pick<FighterSnap, 'id' | 'life' | 'team' | 'active' | 'connected' | 'alive' |
-  'onGround' | 'weapon' | 'ads' | 'respawn' | 'spawnProtect' | 'x' | 'y' | 'z' | 'vx' | 'vy' |
-  'vz' | 'yaw' | 'pitch' | 'height'>;
+  'onGround' | 'sliding' | 'speedy' | 'double' | 'health' | 'weapon' | 'ads' | 'respawn' | 'spawnProtect' |
+  'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'yaw' | 'pitch' | 'height'>;
 
 /** Decode directly into a ring. Membership is indexed by server seat rather
  * than list order, so a departure never interpolates two different agents. */
@@ -90,7 +90,8 @@ export class SnapshotBuffer {
       let end = b.fighters[i]!;
       if (!end.active || end.life !== current.life || end.connected !== current.connected) end = current;
       f.life = end.life; f.team = end.team; f.connected = end.connected; f.alive = end.alive;
-      f.onGround = end.onGround; f.weapon = end.weapon; f.ads = end.ads;
+      f.onGround = end.onGround; f.weapon = end.weapon; f.ads = end.ads; f.health = end.health;
+      f.sliding = end.sliding; f.speedy = end.speedy; f.double = end.double;
       f.respawn = end.respawn; f.spawnProtect = end.spawnProtect;
       f.vx = end.vx; f.vy = end.vy; f.vz = end.vz;
       if (!end.alive || !start.active || start.life !== end.life || start.connected !== end.connected) {

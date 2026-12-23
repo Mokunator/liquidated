@@ -1,217 +1,243 @@
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
-  BIN_INPUT, BIN_PING, decodeInput, decodePingTime, encodeEvent, encodePong, encodeSnapshot,
-  EVENT_BYTES, MAX_SNAPSHOT_BYTES,
+  BIN_INPUT, BIN_PING, decodeInput, decodePingTime, encodePong, encodeSelf, MAX_SNAPSHOT_BYTES, SELF_BYTES,
 } from '../../src/net/binary.ts';
 import {
-  emptyInput, PROTOCOL_VERSION, RECONNECT_MS, SEATS, SERVER_HZ, SNAPSHOT_HZ, type ServerMsg,
+  emptyInput, PROTOCOL_VERSION, SERVER_HZ, SNAPSHOT_HZ,
+  type ChatLine, type ClientMsg, type MatchReward, type RoomInfo, type SelfSnap, type ServerMsg,
 } from '../../src/net/protocol.ts';
-import type { WeaponId } from '../../src/game/types.ts';
-import { ArenaSim, type Identity, type RoundReport } from './sim.ts';
+import { FREE_PRIMARIES } from '../../src/game/modes.ts';
+import { SECONDARY_IDS, type WeaponId } from '../../src/game/types.ts';
+import { ChatGuard } from './chat.ts';
+import { RoomError, Rooms, type Guest, type Player, type Room } from './rooms.ts';
+import type { RoundReport } from './sim.ts';
 
 export interface ArenaOptions {
   region: string;
   allowed: (origin?: string, host?: string) => boolean;
-  authenticate: (ticket: string) => Identity | null;
-  report: (report: RoundReport) => void;
+  authenticate: (ticket: string) => Player | null;
+  /** Bank a finished match and say what everybody got for it. */
+  report: (report: RoundReport) => ReadonlyMap<string, MatchReward>;
+  /** The address a request really came from, behind whatever proxy is in front. */
+  address?: (req: IncomingMessage) => string;
+  maxPeers?: number;
 }
 
-class Peer {
+export interface Arena {
+  stop(): void;
+  preview(code: string): RoomInfo | null;
+  online(): number;
+  matches(): number;
+  readonly rooms: Rooms;
+}
+
+const PERIOD = 1000 / SERVER_HZ;
+const BROADCAST_EVERY = SERVER_HZ / SNAPSHOT_HZ;
+const MAX_PENDING = 16 * MAX_SNAPSHOT_BYTES;
+const PER_ADDRESS = 24;
+const HISTORY = 30;
+
+// ws may retain a view until the socket flushes. Never overwrite an in-flight
+// frame, even when only one of the recipients is on a slow connection.
+class Packet {
+  readonly bytes = new Uint8Array(MAX_SNAPSHOT_BYTES);
+  readonly view = new DataView(this.bytes.buffer);
+  pending = false;
+  readonly release = (): void => { this.pending = false; };
+}
+
+class Peer implements Guest {
   readonly ws: WebSocket;
-  identity: Identity | null = null;
-  primary: WeaponId = 'rifle';
-  secondary: WeaponId = 'pistol';
+  readonly ip: string;
+  player!: Player;
+  known = false;
+  lobby = false;
+  room: Room | null = null;
   slot = -1;
   lastEvent = 0;
   pingAt = 0;
   rtt = 0;
   readonly opened = performance.now();
   lastPong = this.opened;
+  private readonly packets = Array.from({ length: 4 }, () => new Packet());
   private budgetTime = this.opened;
   private tokens = 48;
-  private controls = 10;
+  private controls = 12;
 
-  constructor(socket: WebSocket) { this.ws = socket; }
+  constructor(ws: WebSocket, ip: string) { this.ws = ws; this.ip = ip; }
+
+  get live(): boolean { return this.ws.readyState === WebSocket.OPEN; }
 
   allow(input: boolean, now: number): boolean {
     const elapsed = (now - this.budgetTime) / 1000;
     this.budgetTime = now;
     this.tokens = Math.min(48, this.tokens + elapsed * 160);
-    this.controls = Math.min(10, this.controls + elapsed * 5);
-    if (input) return --this.tokens >= 0;
-    return --this.controls >= 0;
+    this.controls = Math.min(12, this.controls + elapsed * 5);
+    return input ? --this.tokens >= 0 : --this.controls >= 0;
   }
 
-  send(msg: ServerMsg): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-  }
+  send(msg: ServerMsg): void { if (this.live) this.ws.send(JSON.stringify(msg)); }
 
   refuse(message: string): void {
     this.send({ type: 'error', message });
     this.ws.close(1008);
   }
-}
 
-// ws may retain a view until the socket flushes. Never overwrite an in-flight
-// frame, even when only one of the eight recipients is on a slow connection.
-class Packet {
-  readonly view = new DataView(new ArrayBuffer(MAX_SNAPSHOT_BYTES));
-  pending = 0;
-  private release = (): void => { this.pending--; };
+  frame(world: Uint8Array, self: SelfSnap | null, seconds: number): void {
+    if (!self || !this.live || this.ws.bufferedAmount >= MAX_PENDING) return;
+    const packet = this.packets.find(p => !p.pending);
+    if (!packet) return; // only superseded state can be skipped
+    packet.bytes.set(world);
+    encodeSelf(self, packet.view, world.length, seconds);
+    packet.pending = true;
+    this.ws.send(packet.bytes.subarray(0, world.length + SELF_BYTES), packet.release);
+  }
 
-  send(ws: WebSocket, bytes: Uint8Array): void {
-    this.pending++;
-    ws.send(bytes, this.release);
+  event(bytes: Uint8Array): void {
+    if (!this.live) return;
+    if (this.ws.bufferedAmount > MAX_PENDING * 4) this.ws.terminate();
+    else this.ws.send(bytes);
   }
 }
 
-const PERIOD = 1000 / SERVER_HZ;
-const BROADCAST_EVERY = SERVER_HZ / SNAPSHOT_HZ;
-const MAX_PENDING = 16 * MAX_SNAPSHOT_BYTES;
-
-export function attachArena(server: Server, options: ArenaOptions): () => void {
+export function attachArena(server: Server, options: ArenaOptions): Arena {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4096, clientTracking: false });
-  const room = new ArenaSim();
   const peers = new Set<Peer>();
+  const addresses = new Map<string, number>();
   const seated = new Map<string, Peer>();
-  const waiting: Peer[] = [];
+  const guard = new ChatGuard();
+  const history: ChatLine[] = [];
   const input = emptyInput();
-  const packets = Array.from({ length: 16 }, () => new Packet());
-  const kills = Array.from({ length: 64 }, () => ({ id: 0, t: 0, bytes: new Uint8Array(EVENT_BYTES) }));
-  let killCursor = 0, revision = -1;
+  const maxPeers = options.maxPeers ?? 300;
+  // The ledger write waits for the end of the tick, so it never delays a frame.
+  const rooms = new Rooms((room, report) => setImmediate(() => {
+    try { room.reward(options.report(report)); }
+    catch (err) { console.error('Could not bank a match', err); }
+  }), Math.max(4, Math.ceil(maxPeers / 4)));
 
-  function getPacket(): Packet | undefined {
-    for (const packet of packets) if (!packet.pending) return packet;
-    return undefined;
-  }
-
-  room.onResult = options.report;
-  room.onEvent = event => {
-    const packet = getPacket() ?? new Packet();
-    const bytes = encodeEvent(event, packet.view);
-    if (event.killed) {
-      const entry = kills[killCursor++ % kills.length]!;
-      entry.id = event.id;
-      entry.t = performance.now();
-      entry.bytes.set(bytes);
-    }
-    for (const peer of seated.values()) {
-      const ws = peer.ws;
-      if (ws.readyState !== WebSocket.OPEN) continue;
-      if (ws.bufferedAmount > MAX_PENDING * 4) { ws.terminate(); continue; }
-      packet.send(ws, bytes);
-    }
-  };
-
-  function broadcastRoster(): void {
-    revision = room.revision;
-    const players = room.roster();
-    for (const peer of seated.values()) peer.send({ type: 'roster', players });
-    for (let i = 0; i < waiting.length; i++) waiting[i]!.send({ type: 'waiting', position: i + 1 });
-  }
-
-  function seat(peer: Peer): boolean {
-    const identity = peer.identity!;
-    const resumed = room.slotOf(identity.wallet) !== -1;
-    const slot = room.join(identity, peer.primary, peer.secondary);
-    if (slot < 0) return false;
-    peer.slot = slot;
-    seated.set(identity.wallet, peer);
-    room.setRtt(slot, peer.rtt);
-    peer.send({ type: 'joined', slot, resumed });
-    broadcastRoster();
-    if (resumed) {
-      const since = performance.now() - RECONNECT_MS;
-      for (let i = Math.max(0, killCursor - kills.length); i < killCursor; i++) {
-        const entry = kills[i % kills.length]!;
-        if (entry.t >= since && entry.id > peer.lastEvent) peer.ws.send(entry.bytes.slice());
-      }
-    }
-    return true;
-  }
-
-  function admitNext(): void {
-    while (waiting.length && seated.size < SEATS) {
-      const peer = waiting.shift()!;
-      if (peer.ws.readyState !== WebSocket.OPEN) continue;
-      if (!seat(peer)) { waiting.unshift(peer); break; }
-    }
-    if (room.revision !== revision) broadcastRoster();
-  }
-
-  function remove(peer: Peer, deliberate: boolean): void {
-    if (!peers.delete(peer)) return;
-    const i = waiting.indexOf(peer);
-    if (i >= 0) {
-      waiting.splice(i, 1);
-      broadcastRoster();
-    }
-    if (peer.slot < 0) return;
-    seated.delete(peer.identity!.wallet);
-    if (deliberate) room.leave(peer.slot);
-    else room.disconnect(peer.slot, performance.now());
+  function detach(peer: Peer, deliberate: boolean): void {
+    const { room, slot } = peer;
+    peer.room = null;
     peer.slot = -1;
-    admitNext();
+    if (!room) return;
+    if (seated.get(peer.player.wallet) === peer) seated.delete(peer.player.wallet);
+    room.part(slot, deliberate, performance.now());
   }
 
-  wss.on('connection', ws => {
-    const peer = new Peer(ws);
+  function forget(peer: Peer, deliberate: boolean): void {
+    if (!peers.delete(peer)) return;
+    const n = (addresses.get(peer.ip) ?? 1) - 1;
+    if (n > 0) addresses.set(peer.ip, n); else addresses.delete(peer.ip);
+    detach(peer, deliberate);
+  }
+
+  function identify(peer: Peer, ticket: unknown): boolean {
+    const player = typeof ticket === 'string' ? options.authenticate(ticket) : null;
+    if (!player) return false;
+    peer.player = player;
+    return peer.known = true;
+  }
+
+  function say(peer: Peer, line: ChatLine): void {
+    if (line.channel === 'lobby') {
+      history.push(line);
+      if (history.length > HISTORY) history.shift();
+      for (const other of peers) if (other.lobby) other.send({ type: 'chat', ...line });
+      return;
+    }
+    const { room } = peer, team = room?.sim.bodies[peer.slot]?.team;
+    if (!room || !team) return;
+    room.tell({ type: 'chat', ...line, team }, line.channel === 'team' && room.sim.mode.teams
+      ? slot => room.sim.bodies[slot]?.team === team : undefined);
+  }
+
+  function control(peer: Peer, msg: ClientMsg, now: number): void {
+    switch (msg.type) {
+      case 'leave':
+        forget(peer, true);
+        peer.ws.close(1000);
+        return;
+      case 'lobby':
+        if (msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
+        if (msg.ticket) identify(peer, msg.ticket);
+        peer.lobby = true;
+        for (const line of history) peer.send({ type: 'chat', ...line });
+        peer.send({ type: 'lobby', online: peers.size, rooms: rooms.list() });
+        return;
+      case 'join': {
+        // No client position, damage or result is ever accepted, only a request to play.
+        if (peer.room || msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
+        if (!identify(peer, msg.ticket)) return peer.refuse('Session expired. Sign in again.');
+        const { wallet } = peer.player, target = msg.target ?? { quick: 'any' };
+        const ranked = 'quick' in target && target.quick === 'ranked';
+        if (ranked && wallet.startsWith('guest_')) return peer.refuse('Connect a wallet to play Ranked.');
+        const other = seated.get(wallet);
+        if (other) {
+          // The same player from a second tab, or a connection that died without saying so.
+          detach(other, msg.resume !== true);
+          peers.delete(other);
+          other.refuse('You joined from somewhere else.');
+        }
+        peer.lastEvent = Number.isSafeInteger(msg.lastEvent) ? msg.lastEvent! : 0;
+        peer.lobby = false;
+        try {
+          const room = rooms.place(target, peer);
+          const slot = room.admit(peer, primary(msg.primary), secondary(msg.secondary), now);
+          if (slot < 0) return peer.refuse('That match just filled up. Try again.');
+          peer.room = room;
+          peer.slot = slot;
+          seated.set(wallet, peer);
+        } catch (err) {
+          if (!(err instanceof RoomError)) throw err;
+          return peer.refuse(err.message);
+        }
+        peer.pingAt = now;
+        peer.ws.ping();
+        return;
+      }
+      case 'loadout':
+        peer.room?.sim.setLoadout(peer.slot, primary(msg.primary), secondary(msg.secondary));
+        return;
+      case 'chat': {
+        if (!peer.known || !['lobby', 'match', 'team'].includes(msg.channel)) return;
+        if (msg.channel === 'lobby' ? !peer.lobby : !peer.room) return;
+        const verdict = guard.check(peer.player.wallet, peer.ip, String(msg.text ?? ''), now);
+        if (!verdict) return;
+        if ('notice' in verdict) peer.send({ type: 'notice', message: verdict.notice });
+        else say(peer, { from: peer.player.callsign, text: verdict.text, channel: msg.channel });
+        return;
+      }
+      default: peer.refuse('Unknown command.');
+    }
+  }
+
+  wss.on('connection', (ws: WebSocket, _req: IncomingMessage, ip: string) => {
+    const peer = new Peer(ws, ip);
     peers.add(peer);
-    peer.send({ type: 'welcome', version: PROTOCOL_VERSION, region: options.region, ...room.status() });
+    addresses.set(ip, (addresses.get(ip) ?? 0) + 1);
+    peer.send({ type: 'welcome', version: PROTOCOL_VERSION, region: options.region });
     ws.on('error', () => ws.terminate());
-    ws.on('close', () => remove(peer, false));
+    ws.on('close', () => forget(peer, false));
     ws.on('pong', () => {
       if (!peer.pingAt) return;
       peer.lastPong = performance.now();
       const sample = peer.lastPong - peer.pingAt;
       peer.rtt = peer.rtt ? peer.rtt * 0.8 + sample * 0.2 : sample;
       peer.pingAt = 0;
-      room.setRtt(peer.slot, peer.rtt);
+      peer.room?.sim.setRtt(peer.slot, peer.rtt);
     });
     ws.on('message', (raw, binary) => {
-      if (!peers.has(peer) || ws.readyState !== WebSocket.OPEN) return;
+      if (!peers.has(peer) || !peer.live) return;
       const now = performance.now();
       if (!Buffer.isBuffer(raw)) return peer.refuse('Invalid message.');
       const isInput = binary && raw[0] === BIN_INPUT;
       if (!peer.allow(isInput, now)) return peer.refuse('Message rate exceeded.');
       try {
-        if (binary) {
-          if (isInput && peer.slot >= 0) room.setInput(peer.slot, decodeInput(raw, input));
-          else if (raw[0] === BIN_PING) ws.send(encodePong(decodePingTime(raw), now));
-          else peer.refuse('Invalid arena command.');
-          return;
-        }
-        const msg = JSON.parse(raw.toString('utf8'));
-        if (msg.type === 'leave') {
-          remove(peer, true);
-          ws.close(1000);
-          return;
-        }
-        // No client position, damage, results or chat commands in the public room.
-        if (peer.identity || msg.type !== 'join' || msg.version !== PROTOCOL_VERSION || typeof msg.ticket !== 'string') {
-          return peer.refuse('Incompatible client. Refresh to join.');
-        }
-        const identity = options.authenticate(msg.ticket);
-        if (!identity) return peer.refuse('Session expired. Sign in again.');
-        const duplicate = seated.get(identity.wallet);
-        if (duplicate && msg.resume === true) {
-          remove(duplicate, false);
-          duplicate.ws.close(1000);
-        } else if (duplicate || waiting.some(other => other.identity?.wallet === identity.wallet)) {
-          return peer.refuse('This agent is already in the room.');
-        }
-        peer.identity = identity;
-        peer.primary = msg.primary;
-        peer.secondary = msg.secondary;
-        peer.lastEvent = Number.isSafeInteger(msg.lastEvent) ? msg.lastEvent : 0;
-        if (!seat(peer)) {
-          if (waiting.length >= 32) return peer.refuse('Room and waiting list full. Try another region.');
-          waiting.push(peer);
-          peer.send({ type: 'waiting', position: waiting.length });
-        }
-        peer.pingAt = now;
-        ws.ping();
+        if (!binary) control(peer, JSON.parse(raw.toString('utf8')) as ClientMsg, now);
+        else if (isInput) peer.room?.sim.setInput(peer.slot, decodeInput(raw, input));
+        else if (raw[0] === BIN_PING) ws.send(encodePong(decodePingTime(raw), now));
+        else peer.refuse('Invalid arena command.');
       } catch {
         peer.refuse('Invalid arena packet.');
       }
@@ -219,12 +245,14 @@ export function attachArena(server: Server, options: ArenaOptions): () => void {
   });
 
   server.on('upgrade', (req, socket, head) => {
-    if ((req.url !== '/arena' && req.url !== '/') || !options.allowed(req.headers.origin, req.headers.host) || peers.size >= 128) {
+    const ip = options.address?.(req) ?? req.socket.remoteAddress ?? '';
+    if (req.url !== '/arena' && req.url !== '/' || !options.allowed(req.headers.origin, req.headers.host)
+      || peers.size >= maxPeers || (addresses.get(ip) ?? 0) >= PER_ADDRESS) {
       socket.destroy();
       return;
     }
     req.socket.setNoDelay(true);
-    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req, ip));
   });
 
   let next = performance.now(), ticks = 0;
@@ -233,35 +261,43 @@ export function attachArena(server: Server, options: ArenaOptions): () => void {
     if (now < next) return;
     next = Math.max(next, now - 4 * PERIOD);
     do {
-      room.tick(next);
+      rooms.tick(next, ++ticks % BROADCAST_EVERY === 0);
       next += PERIOD;
-      if (revision !== room.revision) admitNext();
-      if (++ticks % BROADCAST_EVERY || !seated.size) continue;
-      const packet = getPacket();
-      if (!packet) continue; // only superseded state can be skipped
-      const bytes = encodeSnapshot(room.snapshot(), packet.view);
-      for (const peer of seated.values()) {
-        const ws = peer.ws;
-        if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < MAX_PENDING) packet.send(ws, bytes);
-      }
     } while (next <= now);
   }, 4);
+
+  let feed = '';
+  const lobby = setInterval(() => {
+    const msg: ServerMsg = { type: 'lobby', online: peers.size, rooms: rooms.list() };
+    // Clocks alone aren't news. Clients count those down themselves.
+    const summary = JSON.stringify([msg.online, msg.rooms.map(({ left, ...rest }) => [rest, left > 0])]);
+    if (summary === feed) return;
+    feed = summary;
+    for (const peer of peers) if (peer.lobby) peer.send(msg);
+  }, 1500);
+
   const heartbeat = setInterval(() => {
     const now = performance.now();
     for (const peer of peers) {
-      if (peer.ws.readyState !== WebSocket.OPEN) continue;
-      if (now - peer.lastPong > 6000 || !peer.identity && now - peer.opened > 5000) {
-        peer.ws.terminate();
-      } else if (!peer.pingAt) {
-        peer.pingAt = now;
-        peer.ws.ping();
-      }
+      if (!peer.live) continue;
+      if (now - peer.lastPong > (peer.lobby ? 30_000 : 6000) || !peer.known && !peer.lobby && now - peer.opened > 5000) peer.ws.terminate();
+      else if (!peer.pingAt) { peer.pingAt = now; peer.ws.ping(); }
     }
   }, 1000);
-  return () => {
-    clearInterval(timer);
-    clearInterval(heartbeat);
-    for (const peer of peers) peer.ws.terminate();
-    wss.close();
+
+  return {
+    stop() {
+      for (const t of [timer, lobby, heartbeat]) clearInterval(t);
+      rooms.close();
+      for (const peer of [...peers]) peer.ws.close(1012);
+      wss.close();
+    },
+    preview: code => rooms.find(code)?.info() ?? null,
+    online: () => peers.size,
+    matches: () => rooms.size,
+    rooms,
   };
 }
+
+const primary = (id: unknown): WeaponId => FREE_PRIMARIES.find(gun => gun === id) ?? 'rifle';
+const secondary = (id: unknown): WeaponId => SECONDARY_IDS.find(gun => gun === id) ?? 'pistol';

@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!index.html
+!play.html
+!public
+!src
+!server/package.json
+!server/package-lock.json
+!server/src

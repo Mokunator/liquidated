@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { alloy } from '../engine/geometry.ts';
+import { defaultOutfit, type Outfit } from '../cosmetics/catalog.ts';
+import { fabric, luminous } from '../engine/geometry.ts';
 import { clamp, damp, lerp } from '../engine/math.ts';
-import { buildArm, grip, type Arm } from '../entities/arms.ts';
+import { disposeTree } from '../engine/resources.ts';
+import { advance } from '../engine/sceneTime.ts';
+import { dressArm, grip, type Arm } from '../entities/arms.ts';
+import { armStyle } from '../entities/wardrobe.ts';
 import { WEAPON_IDS, type WeaponId } from '../types.ts';
 import { WeaponMount } from './mount.ts';
 import { BLOWBACK, RELOAD } from './weapons.ts';
@@ -20,11 +24,12 @@ export class Viewmodel {
   readonly camera: THREE.PerspectiveCamera;
   readonly root = new THREE.Group();
   private readonly models = new Map<WeaponId, WeaponMount>();
-  private readonly right: Arm;
-  private readonly left: Arm;
+  private right!: Arm;
+  private left!: Arm;
+  private look = '';
   private readonly support = new THREE.Vector3();
   private readonly magGrip = new THREE.Vector3();
-  private gear: WeaponMount;
+  private gear!: WeaponMount;
   private swayX = 0;
   private swayY = 0;
   private shotTime = 1;
@@ -38,22 +43,38 @@ export class Viewmodel {
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(56, aspect, 0.012, 5);
     this.scene.add(this.root);
-    for (const id of WEAPON_IDS) {
-      const model = new WeaponMount(id);
-      this.models.set(id, model);
-      model.root.visible = id === 'pistol';
-      this.root.add(model.root);
-    }
-    this.gear = this.models.get('pistol')!;
-    const material = alloy(0.71, 0.13);
-    this.right = buildArm(this.root, 1, material, 0x1e2938, 0x344051, 0xefb50e, false, true);
-    this.left = buildArm(this.root, -1, material, 0x1e2938, 0x344051, 0xefb50e, false, true);
+    this.dress(defaultOutfit());
     const key = new THREE.DirectionalLight(0xffe6c5, 2.85);
     key.position.set(-1, 2.1, 0.55);
     const edge = new THREE.DirectionalLight(0xb7deff, 2.9);
     edge.position.set(1.1, 0.7, -1.3);
     this.scene.add(key, edge, new THREE.HemisphereLight(0xf2f8ff, 0xafa9a4, 1.55));
     this.setAspect(aspect);
+  }
+
+  /** The same sleeves, gloves and gun skins everybody else sees. */
+  dress(outfit: Outfit): void {
+    const style = armStyle(outfit), look = JSON.stringify(style);
+    if (look !== this.look) {
+      const shown = this.look ? this.left.hand.visible : true;
+      if (this.look) for (const arm of [this.left, this.right]) disposeTree(arm.upper, arm.forearm, arm.hand);
+      this.look = look;
+      const body = fabric(), emission = luminous();
+      this.right = dressArm(this.root, 1, style, body, emission, true);
+      this.left = dressArm(this.root, -1, style, body, emission, true);
+      this.left.forearm.visible = this.left.hand.visible = shown;
+    }
+    for (const id of WEAPON_IDS) {
+      const old = this.models.get(id), skin = outfit.skins[id];
+      if (old && old.skin === skin) continue;
+      const model = new WeaponMount(id, true, skin);
+      model.reset();
+      model.root.visible = old ? old.root.visible : id === 'pistol';
+      if (!old && id === 'pistol' || old && old === this.gear) this.gear = model;
+      this.models.set(id, model);
+      this.root.add(model.root);
+      if (old) disposeTree(old.root);
+    }
   }
 
   setAspect(aspect: number): void {
@@ -84,6 +105,7 @@ export class Viewmodel {
 
   update(dt: number, mouseX: number, mouseY: number, speed: number, grounded: boolean, alive: boolean, ads: number): void {
     const gear = this.gear, gun = gear.root;
+    advance(dt);
     this.root.visible = alive && !this.hideForScope;
     const t = this.shotTime = Math.min(1, this.shotTime + dt);
     this.drawTime = Math.max(0, this.drawTime - dt);

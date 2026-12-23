@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "dev:server": "npm --prefix server run dev",
-    "test": "node --experimental-strip-types scripts/sim-match.ts && node --experimental-strip-types scripts/tdm.ts && node --experimental-strip-types scripts/net-latency.ts && node --experimental-strip-types scripts/prediction.ts",
-    "test:delay": "node --experimental-strip-types scripts/ws-delay-test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/sim-match.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/maps.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/movement.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/wardrobe.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/match.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/net-latency.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/prediction.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/ledger.ts && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/server.ts",
+    "test:delay": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/ws-delay-test.ts",
     "build": "tsc && vite build",
     "build:server": "npm --prefix server run build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:load": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/load.ts"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",

@@ -18,8 +18,6 @@ const ui = document.createElement('div');
 ui.id = 'ui';
 ui.innerHTML = icons + menus + hud + touch;
 document.body.append(ui);
-const choices = ui.querySelector<HTMLTemplateElement>('#style-choices')!;
-ui.querySelectorAll('.styles').forEach(container => container.append(choices.content.cloneNode(true)));
 
 const boot = document.getElementById('boot')!;
 const lifetime = new AbortController();
@@ -74,11 +72,16 @@ async function enter(): Promise<void> {
   } catch (error) { failed(error); }
 }
 
+/** A match somebody was invited to, or was in before reloading. */
+function invited(): string {
+  return (new URLSearchParams(location.search).get('join') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+}
+
 if (document.body.classList.contains('landing')) {
   // The join and sign-in controls work before any Three.js download completes.
   boot.classList.add('hidden');
   ui.addEventListener('pointerdown', () => { void preload().catch(failed); }, { once: true, signal });
-  bindLanding(enter, signal, account, {
+  bindLanding(enter, signal, account, invited(), {
     arm() {
       if (!input.mobile) void input.requestLock();
       audio.unlock();
@@ -87,8 +90,11 @@ if (document.body.classList.contains('landing')) {
       if (input.pointerLocked) document.exitPointerLock();
       audio.stopMusic();
     },
-    join() { game?.join(); },
+    join(target) { game?.join(target); },
   });
   window.addEventListener('pagehide', e => { if (!e.persisted && !game) dispose(); }, { signal });
+} else if (invited()) {
+  // Pointer lock needs a click, so an invite always goes through the front page.
+  location.replace(`/?join=${invited()}`);
 } else void enter();
 if (import.meta.hot) import.meta.hot.dispose(dispose);

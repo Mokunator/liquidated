@@ -17,9 +17,11 @@ export class WeaponMount {
   readonly flash: THREE.Object3D | undefined;
   readonly sidearm: boolean;
   readonly blade: boolean;
+  readonly skin?: string;
 
-  constructor(id: WeaponId, detail = true) {
-    const root = this.root = buildModel(id, detail);
+  constructor(id: WeaponId, detail = true, skin?: string, root = buildModel(id, detail, skin)) {
+    this.skin = skin;
+    this.root = root;
     const pistol = this.sidearm = WEAPONS[id].slot === 2;
     this.blade = id === 'knife';
     const point = (name: string, x: number, y: number, z: number) => {

@@ -1,179 +1,174 @@
-import type { Cosmetics } from '../../net/protocol.ts';
+import type { JoinTarget } from '../../net/protocol.ts';
 import { clearStoredSession, truncateWallet } from '../../net/wallet.ts';
 import type { GameAudio } from '../audio/audio.ts';
+import { DYES, itemsIn, TONES } from '../cosmetics/catalog.ts';
 import type { Input } from '../engine/input.ts';
 import { viewportSize } from '../engine/mobile.ts';
-import { ARENAS, type ArenaId } from '../maps/map.ts';
+import { ARENAS, SOLO_ARENAS, type ArenaId } from '../maps/map.ts';
 import type { Account } from '../persistence/account.ts';
-import { MAX_LEVEL, rankForLevel, xpToNext } from '../persistence/progression.ts';
-import { Armory } from './armory.ts';
+import { RANKED_TIERS, seasonName, seasonOf, START_RATING, tierOf } from '../persistence/progression.ts';
+import { Leaderboards } from './boards.ts';
+import { count, el, make, setText } from './dom.ts';
+import { freshItems } from './itemTile.ts';
 import type { LobbyScene, Screen } from './lobby.ts';
+import { LockerScreen, swatches } from './locker.ts';
+import { PlayScreen } from './play.ts';
+import { RewardsScreen } from './rewards.ts';
+import { ShopScreen } from './shop.ts';
+import type { Thumbnails } from './thumbs.ts';
 
-function text(id: string, value: string): void {
-  document.getElementById(id)!.textContent = value;
+const CALLSIGN = /^[A-Za-z0-9]{3,16}$/;
+/** Screens that sit under another tab. */
+const PARENT: Partial<Record<Screen, Screen>> = { solo: 'play', browse: 'play', host: 'play' };
+
+interface Actions {
+  arm(): void;
+  join(target: JoinTarget): void;
+  practice(): void;
+  quality(value: string): void;
+  /** Something worn or carried changed. */
+  dressed(): void;
 }
 
 export class Menus {
   private readonly account: Account;
   private readonly lobby: LobbyScene;
   private readonly signal: AbortSignal;
-  private readonly armory: Armory;
-  private readonly root = document.getElementById('menu')!;
-  private readonly join = document.querySelector<HTMLButtonElement>('#play-join')!;
-  private readonly practice = document.querySelector<HTMLButtonElement>('#practice')!;
-  private readonly deploy = document.querySelector<HTMLButtonElement>('#deploy')!;
-  readonly hardcore = document.querySelector<HTMLInputElement>('#hardcore')!;
-  private readonly creator = document.getElementById('creator')!;
-  private readonly name = document.querySelector<HTMLInputElement>('#creator-callsign')!;
-  private readonly save = document.querySelector<HTMLButtonElement>('#creator-save')!;
-  private saveVersion = 0;
+  private readonly root = el('menu');
+  private readonly name = el<HTMLInputElement>('creator-callsign');
+  private readonly save = el<HTMLButtonElement>('creator-save');
+  private readonly shop: ShopScreen;
+  private readonly locker: LockerScreen;
+  private readonly rewards: RewardsScreen;
+  private readonly boards: Leaderboards;
+  private readonly play: PlayScreen;
+  readonly hardcore = el<HTMLInputElement>('hardcore');
+  private screen: Screen = 'play';
   autoFire = false;
-  fov = 90;
+  fov = 95;
 
-  constructor(
-    account: Account, lobby: LobbyScene, input: Input, audio: GameAudio, signal: AbortSignal,
-    actions: { arm(): void; join(): void; practice(): void; quality(value: string): void },
-  ) {
+  constructor(account: Account, lobby: LobbyScene, thumbs: Thumbnails, input: Input, audio: GameAudio, signal: AbortSignal, actions: Actions) {
     this.account = account;
     this.lobby = lobby;
     this.signal = signal;
-    const maps = document.querySelector<HTMLSelectElement>('#map-select')!;
-    for (const [id, name] of Object.entries(ARENAS)) maps.add(new Option(name, id));
-    this.join.addEventListener('click', () => {
+    const changed = () => { this.refreshProfile(); actions.dressed(); };
+    this.play = new PlayScreen(account, target => {
       this.notice('');
       actions.arm();
-      actions.join();
-    }, { signal });
-    this.practice.addEventListener('click', () => {
-      this.notice('');
-      actions.practice();
-    }, { signal });
-    document.getElementById('show-gauntlet')!.addEventListener('click', () => {
-      this.notice('');
-      this.showSolo(true);
-    }, { signal });
-    this.armory = new Armory(account, lobby, () => {
-      this.refreshPreview();
-      this.show('locker');
+      actions.join(target);
     }, signal);
+    this.play.needWallet = () => { this.show('profile'); el('link-wallet').scrollIntoView({ block: 'nearest' }); };
+    this.shop = new ShopScreen(account, lobby, thumbs, { open: screen => this.show(screen), changed }, signal);
+    this.locker = new LockerScreen(account, lobby, thumbs, { shop: () => this.show('shop'), changed }, signal);
+    this.rewards = new RewardsScreen(account, lobby, thumbs);
+    this.boards = new Leaderboards(account, signal);
+    const maps = el<HTMLSelectElement>('map-select');
+    for (const id of SOLO_ARENAS) maps.add(new Option(ARENAS[id], id));
+    el('practice').addEventListener('click', () => { this.notice(''); actions.practice(); }, { signal });
+    el('chat-toggle').addEventListener('click', () => this.openChat(!this.root.classList.contains('chatting')), { signal });
+    el('chat-close').addEventListener('click', () => this.openChat(false), { signal });
     this.settings(input, audio);
-    const quality = document.querySelector<HTMLSelectElement>('#quality')!;
+    const quality = el<HTMLSelectElement>('quality');
     quality.value = localStorage.getItem('liquidated.quality') || 'auto';
     quality.addEventListener('change', () => {
       localStorage.setItem('liquidated.quality', quality.value);
       actions.quality(quality.value);
     }, { signal });
-    this.name.addEventListener('input', () => void this.checkName(), { signal });
-    document.getElementById('creator-form')!.addEventListener('submit', e => {
-      e.preventDefault();
-      if (!this.save.disabled) void this.create();
-    }, { signal });
+    this.creator();
     document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach(tab => {
-      tab.addEventListener('click', () => {
-        if (this.account.profile) this.show(tab.dataset.tab as Screen);
-      }, { signal });
+      tab.addEventListener('click', () => { if (account.profile) this.show(tab.dataset.tab as Screen); }, { signal });
     });
-    document.getElementById('switch-login')!.addEventListener('click', () => {
-      if (account.wallet.startsWith('guest_') && !confirm('Signing out removes access to this guest agent on this device. Continue?')) return;
+    el('link-button').addEventListener('click', () => void this.link(), { signal });
+    el('switch-login').addEventListener('click', () => {
+      if (account.guest && !confirm('Signing out removes this guest agent from this device for good. Connect a wallet first to keep it. Sign out anyway?')) return;
       clearStoredSession();
       location.replace('/');
     }, { signal });
     window.addEventListener('keydown', e => {
-      if (e.code === 'Escape' && account.profile && document.body.classList.contains('lobby')) this.show('play');
+      if (e.code !== 'Escape' || !document.body.classList.contains('lobby')) return;
+      if (this.shop.checkingOut) this.shop.cancel();
+      else if (account.profile) this.show('play');
     }, { signal });
-    for (const key of ['visor', 'armor', 'headgear'] as const) {
-      document.querySelectorAll<HTMLElement>(`[data-${key}]`).forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (!this.name.disabled) void this.changeStyle(key, btn.dataset[key] as Cosmetics[typeof key]);
-        }, { signal });
-      });
-    }
-    this.refreshPreview();
     const layout = new ResizeObserver(() => this.fitStage());
-    document.querySelectorAll('#ui, .entry, .topbar, .mission, .drawer, #catalog, .specification').forEach(el => layout.observe(el));
+    document.querySelectorAll('#ui, .stage').forEach(node => layout.observe(node));
     signal.addEventListener('abort', () => layout.disconnect(), { once: true });
-    if (this.account.sessionToken) this.openLobby();
+    const minute = window.setInterval(() => { this.shop.clock(); this.rewards.refresh(); }, 60_000);
+    signal.addEventListener('abort', () => { clearInterval(minute); this.play.listen(false); }, { once: true });
+    lobby.dress(account.outfit, account.primary);
+    if (account.sessionToken) this.openLobby();
     else void this.restore();
   }
 
+  /** The hangar fills whatever space this screen's layout leaves open. */
   private fitStage(): void {
-    const { w, h, y } = viewportSize();
-    if (w > h * 1.04 || !document.body.classList.contains('lobby')) return;
-    const landing = document.body.classList.contains('landing');
-    const screen = this.root.dataset.screen;
-    const armory = !landing && screen === 'armory';
-    const top = landing ? y : document.querySelector(armory ? '#catalog' : '.topbar')!.getBoundingClientRect().bottom;
-    const panel = landing ? '.entry' : screen === 'creator' ? '#creator-form' :
-      screen === 'play' ? '.mission' : armory ? '.specification' : `[data-panel="${screen}"] .drawer`;
-    const bottom = document.querySelector(panel)!.getBoundingClientRect().top;
-    if (bottom > top) this.lobby.fitPortrait((top - y) / h, (bottom - y) / h);
-    if (armory) this.armory.revealSelection();
+    const stage = document.querySelector(document.body.classList.contains('landing') ? '#landing .stage' : `[data-panel="${this.screen}"] .stage`);
+    const box = stage?.getBoundingClientRect(), { w, h, x, y } = viewportSize();
+    if (box?.width && box.height) this.lobby.setStage((box.left - x) / w, (box.top - y) / h, (box.right - x) / w, (box.bottom - y) / h);
+  }
+
+  private openChat(on: boolean): void {
+    this.root.classList.toggle('chatting', on);
+    el('chat-toggle').setAttribute('aria-expanded', String(on));
+  }
+
+  /** Follow the lobby only while somebody is looking at it. */
+  idle(on: boolean): void {
+    this.play.listen(on && !!this.account.profile);
+    if (on && this.account.profile) this.show(this.screen);
   }
 
   setArena(id: ArenaId): void {
     this.root.dataset.arena = id;
-    text('arena-label', ARENAS[id]);
+    setText(el('arena-label'), ARENAS[id]);
   }
 
-  notice(message: string): void {
-    text('play-status', message);
-  }
-
-  private showSolo(solo: boolean): void {
-    document.getElementById('play-tdm')!.classList.toggle('hidden', solo);
-    document.getElementById('play-solo')!.classList.toggle('hidden', !solo);
-  }
+  notice(message: string): void { setText(el('play-status'), message); }
 
   private show(screen: Screen): void {
+    if (this.screen === 'locker' && screen !== 'locker') { this.locker.leave(); this.badge(); }
+    this.screen = screen;
     this.root.dataset.screen = screen;
-    this.creator.classList.toggle('hidden', screen !== 'creator');
+    this.openChat(false);
+    const tab = PARENT[screen] ?? screen;
     this.root.querySelectorAll<HTMLElement>('.topbar [data-tab]').forEach(t => {
-      t.classList.toggle('on', screen === t.dataset.tab);
-      if (screen === t.dataset.tab) t.setAttribute('aria-current', 'page');
+      t.classList.toggle('on', tab === t.dataset.tab);
+      if (tab === t.dataset.tab) t.setAttribute('aria-current', 'page');
       else t.removeAttribute('aria-current');
     });
-    this.root.querySelectorAll<HTMLElement>('.tab-panel').forEach(panel => {
-      panel.classList.toggle('hidden', panel.dataset.panel !== screen);
-    });
-    this.lobby.setScreen(screen);
-    if (screen === 'play') this.showSolo(false);
-    if (screen === 'armory') this.armory.inspect();
-    if (screen === 'leaderboard') void this.fetchBoard();
-    if (screen === 'profile') this.refreshProfile();
-    if (screen === 'creator' && this.account.profile) {
-      text('creator-title', 'Change callsign');
-      text('creator-submit', 'Save callsign');
-      text('creator-callsign-status', '3–16 letters or numbers');
-      document.getElementById('creator-style')!.classList.add('hidden');
-      document.getElementById('cancel-rename')!.classList.remove('hidden');
-      this.name.value = this.account.profile.callsign;
-      this.save.disabled = true;
-      this.name.focus();
-      this.name.select();
+    this.root.querySelectorAll<HTMLElement>('.tab-panel').forEach(panel => panel.classList.toggle('hidden', panel.dataset.panel !== screen));
+    this.fitStage();
+    if (screen === 'shop') this.shop.enter();
+    else if (screen === 'locker') this.locker.enter();
+    else if (screen === 'rewards') this.rewards.enter();
+    else {
+      this.lobby.dress(this.account.outfit, this.account.primary);
+      this.lobby.focus(screen === 'creator' && !this.account.profile ? 'hair' : null);
     }
+    if (screen === 'browse') this.play.showRooms();
+    if (screen === 'leaderboard') void this.boards.show();
+    if (screen === 'creator' && this.account.profile) this.rename();
   }
 
   private settings(input: Input, audio: GameAudio): void {
     const bind = (id: string, key: string, set: (value: number) => void) => {
-      const el = document.querySelector<HTMLInputElement>(`#${id}`)!;
+      const node = el<HTMLInputElement>(id);
       const saved = localStorage.getItem(`liquidated.${key}`) ?? localStorage.getItem(`vector.${key}`);
-      if (saved !== null && Number(saved) >= Number(el.min) && Number(saved) <= Number(el.max)) el.value = saved;
+      if (saved !== null && Number(saved) >= Number(node.min) && Number(saved) <= Number(node.max)) node.value = saved;
       const apply = () => {
-        set(el.valueAsNumber);
-        text(`${id}-val`, id === 'vol' ? `${Math.round(el.valueAsNumber * 100)}%` :
-          id === 'fov' ? `${el.value}°` : el.valueAsNumber.toFixed(2));
+        set(node.valueAsNumber);
+        setText(el(`${id}-val`), id === 'vol' ? `${Math.round(node.valueAsNumber * 100)}%` :
+          id === 'fov' ? `${node.value}°` : node.valueAsNumber.toFixed(2));
       };
       apply();
-      el.addEventListener('input', () => {
+      node.addEventListener('input', () => {
         apply();
-        localStorage.setItem(`liquidated.${key}`, el.value);
+        localStorage.setItem(`liquidated.${key}`, node.value);
       }, { signal: this.signal });
     };
     bind('sens', 'sens', v => input.sensitivity = v);
     bind('look-sens', 'lookSens', v => input.lookSensitivity = v);
     bind('fov', 'fov', v => this.fov = v);
-    const mute = document.getElementById('mute')!;
-    const volume = document.querySelector<HTMLInputElement>('#vol')!;
+    const mute = el('mute'), volume = el<HTMLInputElement>('vol');
     let audible = 0.8;
     bind('vol', 'volume', v => {
       if (v > 0) audible = v;
@@ -186,185 +181,175 @@ export class Menus {
       volume.dispatchEvent(new Event('input'));
     }, { signal: this.signal });
     const toggle = (id: string, key: string, initial: boolean, set: (value: boolean) => void) => {
-      const el = document.querySelector<HTMLInputElement>(`#${id}`)!;
+      const node = el<HTMLInputElement>(id);
       const saved = localStorage.getItem(`liquidated.${key}`) ?? localStorage.getItem(`vector.${key}`);
-      el.checked = saved === null ? initial : saved === '1';
-      set(el.checked);
-      el.addEventListener('change', () => {
-        set(el.checked);
-        localStorage.setItem(`liquidated.${key}`, el.checked ? '1' : '0');
+      node.checked = saved === null ? initial : saved === '1';
+      set(node.checked);
+      node.addEventListener('change', () => {
+        set(node.checked);
+        localStorage.setItem(`liquidated.${key}`, node.checked ? '1' : '0');
       }, { signal: this.signal });
     };
     toggle('autofire', 'autofire', input.mobile, v => this.autoFire = v);
     toggle('aim-assist', 'aimAssist', true, v => input.aimAssist = v);
   }
 
-  private async changeStyle<K extends keyof Cosmetics>(key: K, value: Cosmetics[K]): Promise<void> {
-    if (this.account.cosmetics[key] === value) return;
-    this.account.cosmetics[key] = value;
-    this.refreshPreview();
-    const version = ++this.saveVersion;
-    text('locker-status', 'Saving…');
+  // --- Making an agent ------------------------------------------------------
+
+  private creator(): void {
+    const { account, signal } = this;
+    const redraw = () => { account.saveLoadout(); this.lobby.dress(account.outfit, account.primary); };
+    const tone = swatches(document.querySelector('[data-swatches="tone"]')!, TONES, 'Skin tone', i => { account.outfit.tone = i; tone(i); redraw(); }, signal);
+    const dye = swatches(document.querySelector('[data-swatches="dye"]')!, DYES, 'Hair colour', i => { account.outfit.dye = i; dye(i); redraw(); }, signal);
+    tone(account.outfit.tone);
+    dye(account.outfit.dye);
+    const styles = itemsIn('hair').map(item => {
+      const node = make('button', '', item.name);
+      node.type = 'button';
+      node.addEventListener('click', () => { account.outfit.hair = item.id; mark(); redraw(); }, { signal });
+      el('creator-hair').append(node);
+      return { id: item.id, node };
+    });
+    const mark = () => styles.forEach(({ id, node }) => node.classList.toggle('on', id === account.outfit.hair));
+    mark();
+    this.name.addEventListener('input', () => void this.checkName(), { signal });
+    el('creator-form').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!this.save.disabled) void this.create();
+    }, { signal });
+  }
+
+  private rename(): void {
+    setText(el('creator-title'), 'Change callsign');
+    setText(el('creator-submit'), 'Save callsign');
+    setText(el('creator-callsign-status'), '3–16 letters or numbers');
+    el('creator-look').classList.add('hidden');
+    el('cancel-rename').classList.remove('hidden');
+    this.name.value = this.account.profile!.callsign;
+    this.save.disabled = true;
+    this.name.focus();
+    this.name.select();
+  }
+
+  private async checkName(): Promise<void> {
+    const callsign = this.name.value.trim(), status = el('creator-callsign-status');
+    this.save.disabled = true;
+    if (callsign === this.account.profile?.callsign) return setText(status, 'Choose a different callsign');
+    if (!CALLSIGN.test(callsign)) return setText(status, '3–16 letters or numbers');
+    setText(status, 'Checking callsign…');
     try {
-      await this.account.saveAppearance();
-      if (!this.signal.aborted && version === this.saveVersion) text('locker-status', 'Changes saved.');
+      const ok = await this.account.available(callsign);
+      if (this.name.value.trim() !== callsign || this.signal.aborted) return;
+      setText(status, ok ? 'Callsign available' : 'Callsign taken');
+      this.save.disabled = !ok;
     } catch {
-      if (!this.signal.aborted && version === this.saveVersion) text('locker-status', 'Saved locally · Sync unavailable');
+      if (!this.signal.aborted && this.name.value.trim() === callsign) setText(status, 'Could not check callsign');
     }
   }
 
+  private async create(): Promise<void> {
+    if (!CALLSIGN.test(this.name.value.trim())) return;
+    const renaming = !!this.account.profile, status = el('creator-callsign-status');
+    this.save.disabled = this.name.disabled = true;
+    setText(status, 'Saving agent…');
+    try {
+      await this.account.create(this.name.value.trim());
+      if (this.signal.aborted) return;
+      this.refreshProfile();
+      this.play.listen(true);
+      this.show(renaming ? 'profile' : 'play');
+    } catch (err) {
+      if (!this.signal.aborted) setText(status, err instanceof Error ? err.message : 'Could not save agent');
+    } finally {
+      this.save.disabled = this.name.disabled = false;
+    }
+  }
+
+  private async link(): Promise<void> {
+    const status = el('link-status'), button = el<HTMLButtonElement>('link-button');
+    button.disabled = true;
+    setText(status, 'Confirm in Phantom…');
+    try {
+      const { merged } = await this.account.link();
+      if (this.signal.aborted) return;
+      this.play.listen(false);
+      this.refreshProfile();
+      if (!this.account.profile) return this.show('creator');
+      this.play.listen(true);
+      this.show('profile');
+      setText(status, merged ? 'Connected. Your progress is now on this wallet.' : 'Connected.');
+    } catch (err) {
+      setText(status, err instanceof Error ? err.message : 'Could not connect');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // --- Coming in ------------------------------------------------------------
+
   private openLobby(): void {
     this.root.classList.remove('restoring');
-    document.getElementById('status-live-text')!.classList.add('hidden');
-    this.refreshPreview();
+    el('status-live-text').classList.add('hidden');
     this.refreshProfile();
     this.show(this.account.profile ? 'play' : 'creator');
-    void this.fetchBoard();
+    if (this.account.profile) this.play.listen(true);
   }
 
   private async restore(): Promise<void> {
     this.root.classList.add('restoring');
-    const status = document.getElementById('status-live-text')!;
-    status.textContent = 'Restoring agent…';
+    const status = el('status-live-text');
+    status.textContent = 'Getting your agent…';
     status.classList.remove('hidden');
     try {
       if (!await this.account.restore() || this.signal.aborted) return;
       this.openLobby();
     } catch {
       if (this.signal.aborted) return;
-      const retry = document.createElement('button');
-      retry.textContent = 'Retry connection';
-      retry.className = 'outline';
+      const retry = make('button', 'outline', 'Try again');
       retry.addEventListener('click', () => void this.restore(), { once: true, signal: this.signal });
-      status.replaceChildren('Could not restore agent.', retry);
+      status.replaceChildren('Could not reach the server.', retry);
     }
   }
 
-  private async checkName(): Promise<void> {
-    const callsign = this.name.value.trim();
-    this.save.disabled = true;
-    if (callsign === this.account.profile?.callsign) {
-      text('creator-callsign-status', 'Choose a different callsign');
-      return;
-    }
-    if (!/^[A-Za-z0-9]{3,16}$/.test(callsign)) {
-      text('creator-callsign-status', '3–16 letters or numbers');
-      return;
-    }
-    text('creator-callsign-status', 'Checking callsign…');
-    try {
-      const ok = await this.account.available(callsign);
-      if (this.name.value.trim() !== callsign || this.signal.aborted) return;
-      text('creator-callsign-status', ok ? 'Callsign available' : 'Callsign taken');
-      this.save.disabled = !ok;
-    } catch {
-      if (!this.signal.aborted && this.name.value.trim() === callsign) text('creator-callsign-status', 'Could not check callsign');
-    }
-  }
-
-  private async create(): Promise<void> {
-    if (!/^[A-Za-z0-9]{3,16}$/.test(this.name.value.trim())) return;
-    const renaming = !!this.account.profile;
-    this.save.disabled = this.name.disabled = true;
-    text('creator-callsign-status', 'Saving agent…');
-    try {
-      await this.account.create(this.name.value.trim());
-      if (this.signal.aborted) return;
-      if (renaming) {
-        this.show('profile');
-        void this.fetchBoard();
-      } else {
-        this.show('play');
-        this.refreshProfile();
-        this.refreshBoard();
-      }
-    } catch (err) {
-      if (!this.signal.aborted) text('creator-callsign-status', err instanceof Error ? err.message : 'Could not save agent');
-    } finally {
-      this.save.disabled = this.name.disabled = false;
-    }
-  }
-
-  private refreshPreview(): void {
-    const a = this.account;
-    for (const key of ['visor', 'armor', 'headgear'] as const) {
-      document.querySelectorAll<HTMLElement>(`[data-${key}]`).forEach(btn => {
-        const selected = btn.dataset[key] === a.cosmetics[key];
-        btn.classList.toggle('on', selected);
-        btn.setAttribute('aria-pressed', String(selected));
-      });
-    }
-    document.querySelectorAll('[data-current-visor]').forEach(label => {
-      label.textContent = a.cosmetics.visor === 'emerald' ? 'amber' : a.cosmetics.visor;
-    });
-    this.lobby.setLoadout(a.showcase, a.accent, a.cosmetics);
-  }
-
-  private async fetchBoard(): Promise<void> {
-    text('board-status', 'Updating…');
-    if (!this.account.rows.length) text('podium-list', 'Loading scores…');
-    await this.account.refreshBoard();
-    if (!this.signal.aborted) this.refreshBoard();
-  }
-
-  refreshBoard(): void {
-    const list = document.getElementById('leaderboard-list')!;
-    const podium = document.getElementById('podium-list')!;
-    list.replaceChildren();
-    podium.replaceChildren();
-    const { offline, rows } = this.account;
-    text('board-status', offline ? 'Offline · Local results only' : 'Best run per agent');
-    if (offline) podium.append('Offline · Local results');
-    rows.forEach((entry, i) => {
-      const row = document.createElement('span');
-      row.className = 'board-row';
-      row.classList.toggle('self', entry.callsign === this.account.profile?.callsign);
-      const position = document.createElement('i');
-      position.textContent = String(i + 1).padStart(2, '0');
-      const label = document.createElement('span'), score = document.createElement('b');
-      label.textContent = entry.callsign;
-      score.textContent = entry.score.toLocaleString('en-US');
-      row.append(position, label, score);
-      if (i < 3) podium.append(row.cloneNode(true));
-      list.append(row);
-    });
-    if (!rows.length) {
-      list.textContent = 'No scores yet.';
-      if (!offline) podium.textContent = 'No scores yet.';
-    }
-    text('profile-best', this.account.best.toLocaleString('en-US'));
+  private badge(): void {
+    const n = this.account.profile ? freshItems(this.account).length : 0, node = el('locker-new');
+    node.classList.toggle('hidden', !n);
+    setText(node, String(n));
   }
 
   refreshProfile(): void {
-    const profile = this.account.profile;
-    this.deploy.disabled = this.practice.disabled = !profile;
-    this.join.disabled = !profile || !this.account.sessionToken;
+    const { account } = this, { profile } = account;
+    for (const id of ['deploy', 'practice']) el<HTMLButtonElement>(id).disabled = !profile;
+    this.play.refresh();
     if (!profile) return;
-    const s = profile.stats;
-    text('player-callsign', profile.callsign);
-    text('wallet-pill-name', profile.callsign);
-    text('player-wallet', truncateWallet(this.account.wallet));
-    document.getElementById('wallet-pill')!.classList.remove('hidden');
-    const max = s.level >= MAX_LEVEL;
-    const need = xpToNext(s.level);
-    const level = `Lv. ${s.level}`, rank = rankForLevel(s.level);
-    text('rank-level', level);
-    text('profile-level', level);
-    text('rank-name', rank);
-    text('profile-rank', rank);
-    text('xp-label', max ? 'Max level' : `${s.xp} / ${need} XP`);
-    document.getElementById('xp-bar')!.style.width = `${max ? 100 : Math.min(100, 100 * s.xp / need)}%`;
-    const kd = (s.liquidations / Math.max(1, s.deaths)).toFixed(2);
-    const hs = `${Math.round(100 * s.headshots / Math.max(1, s.liquidations))}%`;
-    const kills = s.liquidations.toLocaleString('en-US');
-    text('stat-liq', kills);
-    text('stat-kd', kd);
-    text('stat-hs', hs);
-    text('profile-kills', kills);
-    text('profile-hs', hs);
-    text('profile-kd', kd);
-    text('profile-deaths', s.deaths.toLocaleString('en-US'));
-    text('profile-runs', s.matches.toLocaleString('en-US'));
-    text('profile-best', this.account.best.toLocaleString('en-US'));
+    const s = profile.stats, matches = s.matches;
+    this.rewards.refresh();
+    this.badge();
+    setText(el('player-callsign'), profile.callsign);
+    setText(el('wallet-pill-name'), profile.callsign);
+    setText(el('player-wallet'), truncateWallet(account.wallet));
+    el('wallet-pill').classList.remove('hidden');
+    setText(el('profile-kills'), count(s.liquidations));
+    setText(el('profile-deaths'), count(s.deaths));
+    setText(el('profile-kd'), (s.liquidations / Math.max(1, s.deaths)).toFixed(2));
+    setText(el('profile-hs'), `${Math.round(100 * s.headshots / Math.max(1, s.liquidations))}%`);
+    setText(el('profile-runs'), count(matches));
+    setText(el('profile-wins'), count(s.wins));
+    el('link-wallet').classList.toggle('hidden', !account.guest);
+    this.rankedCard();
+  }
+
+  private rankedCard(): void {
+    const { account } = this, r = account.profile!.ranked, card = el('ranked-card');
+    const rating = r?.rating ?? START_RATING, tier = tierOf(rating), played = !!r && r.wins + r.losses > 0;
+    card.style.setProperty('--tier', played ? `#${tier.color.toString(16).padStart(6, '0')}` : '#8fa3b5');
+    const from = [...RANKED_TIERS].reverse().find(([, at]) => rating >= at)![1], track = make('span', 'progress-track'), fill = make('i');
+    fill.style.width = `${tier.next ? Math.min(100, 100 * (rating - from) / (tier.next - from)) : 100}%`;
+    track.append(fill);
+    const head = make('div', 'ranked-head');
+    head.append(make('b', '', played ? tier.name : 'Unranked'), make('span', '', played ? String(rating) : ''));
+    card.replaceChildren(make('small', '', `Ranked 1v1 · ${seasonName(r?.season ?? seasonOf())}`), head, ...played ? [track] : [],
+      make('p', 'note', account.guest ? 'Connect a wallet to play Ranked.' : !played ? 'Win your first match to get a tier.'
+        : `${r.wins} won, ${r.losses} lost${tier.next ? `. ${tier.next - rating} more for ${tierOf(tier.next).name}.` : '.'}`));
   }
 }

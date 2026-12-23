@@ -16,7 +16,6 @@ export class Preview {
     const { w, h } = viewportSize();
     this.lobby = new LobbyScene(w / h, this.renderer.renderer.capabilities.getMaxAnisotropy(), touch);
     if (!document.body.classList.contains('landing')) return;
-    this.lobby.setScreen('landing');
     const { signal } = this.lifetime;
     window.addEventListener('resize', this.resize, { signal });
     window.visualViewport?.addEventListener('resize', this.resize, { signal });
@@ -27,9 +26,9 @@ export class Preview {
 
   private resize = (): void => {
     this.renderer.resize();
-    const { w, h, y } = viewportSize();
+    const { w, h, x, y } = viewportSize(), box = document.querySelector('#landing .stage')!.getBoundingClientRect();
     this.lobby.setAspect(w / h);
-    if (w <= h * 1.04) this.lobby.fitPortrait(0, (document.querySelector('.entry')!.getBoundingClientRect().top - y) / h);
+    this.lobby.setStage((box.left - x) / w, (box.top - y) / h, (box.right - x) / w, (box.bottom - y) / h);
   };
 
   private animate = (now: number): void => {

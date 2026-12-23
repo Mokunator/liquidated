@@ -2,8 +2,8 @@ import { TICK_DT } from '../game/constants.ts';
 import { ArenaStep, restorePlayer } from '../game/engine/arenaStep.ts';
 import { clamp } from '../game/engine/math.ts';
 import type { Player } from '../game/entities/player.ts';
-import type { Brush } from '../game/types.ts';
-import { emptyInput, type FighterSnap, type InputMsg } from './protocol.ts';
+import { WEAPON_IDS, type World } from '../game/types.ts';
+import { emptyInput, type InputMsg, type SelfSnap } from './protocol.ts';
 
 const HISTORY = 256;
 const SNAP_DISTANCE = 40; // one metre
@@ -41,17 +41,17 @@ export class Prediction {
     return cmd;
   }
 
-  predict(cmd: InputMsg, brushes: readonly Brush[]): boolean {
+  predict(cmd: InputMsg, world: World): boolean {
     // Match quantization at both ends before the first physics step.
     cmd.mx = Math.round(clamp(cmd.mx, -1, 1) * 127) / 127;
     cmd.mz = Math.round(clamp(cmd.mz, -1, 1) * 127) / 127;
     cmd.yaw = Math.fround(cmd.yaw % (2 * Math.PI));
     cmd.pitch = Math.fround(cmd.pitch);
     this.time += TICK_DT;
-    return this.step.run(this.player, cmd, brushes, this.time, this.moving, this.combat);
+    return this.step.run(this.player, cmd, world, this.time, this.moving, this.combat);
   }
 
-  reconcile(f: FighterSnap, timeMs: number, moving: boolean, brushes: readonly Brush[], combat = moving): boolean {
+  reconcile(f: SelfSnap, timeMs: number, moving: boolean, world: World, combat = moving): boolean {
     const p = this.player, offset = this.offset;
     const fresh = this.life !== f.life || this.seq - f.ack >= HISTORY || f.ack > this.seq;
     const x = p.pos.x, y = p.pos.y, z = p.pos.z;
@@ -66,7 +66,8 @@ export class Prediction {
       this.seq = f.ack;
       p.maxHealth = 100;
       p.reloadScale = p.damageScale = 1;
-      p.applyLoadout(f.primary, f.secondary);
+      p.primary = p.stash = null;
+      for (const id of WEAPON_IDS) p.owned[id] = id === 'knife';
       p.lastHurt = p.hurtFlash = p.stepOffset = p.stepDistance = 0;
     }
     restorePlayer(p, f);
@@ -76,7 +77,7 @@ export class Prediction {
     }
     for (let n = f.ack + 1; n <= this.seq; n++) {
       this.time += TICK_DT;
-      this.step.run(p, this.history[n % HISTORY]!, brushes, this.time, moving, combat);
+      this.step.run(p, this.history[n % HISTORY]!, world, this.time, moving, combat);
     }
     // Preserve look sampled since the latest 128 Hz command and do not emit
     // footsteps, recoil feedback or viewmodel effects twice during replay.

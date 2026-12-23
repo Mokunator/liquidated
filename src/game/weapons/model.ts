@@ -321,10 +321,10 @@ function katana(root: THREE.Group, m: Machining): void {
   root.add(mesh);
 }
 
-export function buildModel(id: WeaponId, detail = true): THREE.Group {
+export function buildModel(id: WeaponId, detail = true, skin?: string): THREE.Group {
   const root = new THREE.Group();
   root.name = id;
-  const parts = new Machining(detail);
+  const parts = new Machining(detail, skin);
   if (id === 'knife') katana(root, parts);
   else if (id === 'pistol' || id === 'g18' || id === 'deagle') sidearm(id, root, parts);
   else longGun(id, root, parts);

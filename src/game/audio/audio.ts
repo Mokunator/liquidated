@@ -170,6 +170,22 @@ export class GameAudio {
   waveClear(): void { this.emit('clear', 0.48); }
   weaponUnlock(): void { this.emit('unlock', 0.34); }
   levelUp(): void { this.emit('level', 0.47); }
+  coins(x: number, y: number, z: number): void { this.world('coins', x, y, z, 0.42, 0.94 + Math.random() * 0.12); }
+  pickup(x: number, y: number, z: number, mine: boolean, big: boolean): void {
+    if (mine) this.emit(big ? 'power' : 'heal', big ? 0.5 : 0.42);
+    else this.world(big ? 'power' : 'heal', x, y, z, 0.36, 0.94);
+  }
+  pad(x: number, y: number, z: number, mine: boolean): void {
+    if (mine) this.emit('pad', 0.5);
+    else this.world('pad', x, y, z, 0.4, 1.05);
+  }
+  slide(x: number, y: number, z: number, mine: boolean): void {
+    if (mine) this.emit('slide', 0.3, 0.95 + Math.random() * 0.1);
+    else this.world('slide', x, y, z, 0.3, 1);
+  }
+  /** Rises with every kill in the chain. */
+  multiKill(kills: number): void { this.emit('multi', 0.42, Math.min(1.5, 0.86 + kills * 0.09)); }
+  outcome(won: boolean): void { this.emit(won ? 'win' : 'lose', won ? 0.46 : 0.36); }
 
   unlock(): void {
     if (!this.context && typeof AudioContext !== 'undefined') this.init();

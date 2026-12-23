@@ -4,7 +4,7 @@ import { losClear, makeRayHit, raycastWorld } from '../../src/game/engine/collis
 import { clamp, lookDir } from '../../src/game/engine/math.ts';
 import { applyDamage } from '../../src/game/entities/combat.ts';
 import { makeActorHit, raycastActor } from '../../src/game/entities/hitboxes.ts';
-import type { Player } from '../../src/game/entities/player.ts';
+import { DOUBLE_DAMAGE, type Player } from '../../src/game/entities/player.ts';
 import type { Brush, TeamId } from '../../src/game/types.ts';
 import { playerShotDamage } from '../../src/game/weapons/ballistics.ts';
 import { emptyEvent, MAX_REWIND_MS, SEATS, SERVER_HZ, type CombatEvent, type InputMsg } from '../../src/net/protocol.ts';
@@ -46,14 +46,23 @@ export class PoseHistory {
   }
 }
 
-interface Target {
-  id: number;
+export interface Target {
+  readonly id: number;
   life: number;
   team: TeamId;
-  player: Player;
-  history: PoseHistory;
+  readonly player: Player;
+  readonly history: PoseHistory;
   connected: boolean;
   rtt: number;
+  /** Bots live on the server and see the present, so nothing is rewound for them. */
+  readonly bot?: boolean;
+}
+
+/** Tracers are sent as compact map coordinates. Cut a miss short along its own
+ * line rather than letting one axis clip and bend it. */
+const HORIZON = 2040;
+function reach(o: number, d: number, dist: number): number {
+  return Math.abs(o + d * dist) <= HORIZON ? dist : (HORIZON - Math.sign(d) * o) / Math.abs(d);
 }
 
 export function rewindMs(rtt: number, interpolation: number): number {
@@ -62,16 +71,23 @@ export function rewindMs(rtt: number, interpolation: number): number {
 }
 
 export class ArenaCombat {
+  private readonly teams: boolean;
   private readonly dir = { x: 0, y: 0, z: 0 };
   private readonly wall = makeRayHit();
   private readonly hits = Array.from({ length: SEATS }, makeActorHit);
   private readonly damage = { applied: 0, killed: false };
   private readonly event = emptyEvent();
 
+  constructor(teams = true) { this.teams = teams; }
+
+  hostile(a: { id: number; team: TeamId }, b: { id: number; team: TeamId }): boolean {
+    return a.id !== b.id && (!this.teams || a.team !== b.team);
+  }
+
   /** Only the validated input direction comes from the page. Eye position,
    * obstruction, spread, range, ammo, victim and damage all come from Node. */
-  fire(shooter: Target, slots: readonly (Target | null)[], cmd: InputMsg, step: ArenaStep,
-    brushes: readonly Brush[], t: number, round: number, emit: (event: CombatEvent) => void): number {
+  fire<T extends Target>(shooter: T, slots: readonly (T | null)[], cmd: InputMsg, step: ArenaStep,
+    brushes: readonly Brush[], t: number, round: number, emit: (event: CombatEvent, victim: T | null) => void): number {
     const p = shooter.player, def = p.def;
     const blade = def.id === 'knife', stab = blade && cmd.ads;
     const range = stab ? 78 : def.range;
@@ -80,10 +96,10 @@ export class ArenaCombat {
       step.pitch + (Math.random() * 2 - 1) * step.spread, d);
     const x = p.pos.x, y = p.pos.y + p.eye, z = p.pos.z;
     const limit = raycastWorld(x, y, z, d.x, d.y, d.z, range, brushes, w) ? w.dist : range;
-    const viewTime = t - rewindMs(shooter.rtt, cmd.interpolation);
+    const viewTime = shooter.bot ? t : t - rewindMs(shooter.rtt, cmd.interpolation);
     let count = 0;
     for (const target of slots) {
-      if (!target || target.team === shooter.team || !target.connected ||
+      if (!target || !this.hostile(shooter, target) || !target.connected ||
           !target.player.alive || target.player.spawnProtect > 0) continue;
       const pose = target.history.sample(viewTime);
       if (!pose) continue;
@@ -107,22 +123,25 @@ export class ArenaCombat {
     }
     const e = this.event;
     e.round = round; e.attacker = shooter.id; e.life = shooter.life;
-    e.seq = cmd.seq; e.weapon = def.id;
+    e.weapon = def.id;
     e.ox = x; e.oy = y; e.oz = z;
     let kills = 0;
     for (let i = 0; i < Math.max(1, Math.min(count, def.pierce ?? 1)); i++) {
       e.id++; e.continuation = i !== 0;
-      e.damage = 0; e.killed = e.headshot = false;
+      e.damage = e.medals = e.multi = e.streak = 0; e.killed = e.headshot = false;
       e.victim = -1; e.victimLife = 0;
+      let victim: T | null = null;
       if (!count) {
-        e.tx = x + d.x * limit; e.ty = y + d.y * limit; e.tz = z + d.z * limit;
+        const far = Math.min(reach(x, d.x, limit), reach(y, d.y, limit), reach(z, d.z, limit));
+        e.tx = x + d.x * far; e.ty = y + d.y * far; e.tz = z + d.z * far;
       } else {
-        const h = this.hits[i]!, target = slots[h.actorId]!;
+        const h = this.hits[i]!, target = victim = slots[h.actorId]!;
         e.victim = target.id; e.victimLife = target.life;
         e.tx = h.px; e.ty = h.py; e.tz = h.pz;
         e.headshot = h.group === 'head';
         // Gauntlet's damage grace and weak-core multiplier are PvE only.
-        const dmg = playerShotDamage((stab ? 101 : def.damage) * (1 - 0.12 * i), def.id, h.dist, h.group);
+        const dmg = playerShotDamage((stab ? 101 : def.damage) * (1 - 0.12 * i), def.id, h.dist, h.group)
+          * (p.double > 0 ? DOUBLE_DAMAGE : 1);
         const result = applyDamage(target.player, dmg, this.damage);
         e.damage = result.applied;
         p.damageDealt += result.applied;
@@ -130,14 +149,14 @@ export class ArenaCombat {
           e.killed = true;
           p.kills++; kills++;
           if (e.headshot) p.headshots++;
-          const victim = target.player;
-          victim.respawn = RESPAWN_TIME;
-          victim.vel.x = victim.vel.y = victim.vel.z = 0;
-          victim.ads = 0;
+          const q = target.player;
+          q.respawn = RESPAWN_TIME;
+          q.vel.x = q.vel.y = q.vel.z = 0;
+          q.ads = q.speedy = q.double = 0;
           target.history.clear();
         }
       }
-      emit(e);
+      emit(e, victim);
     }
     return kills;
   }

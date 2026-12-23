@@ -15,6 +15,20 @@ export const FRICTION = 6.8;
 export const STOP_SPEED = 100;
 export const WALK_FACTOR = 0.52;
 export const CROUCH_FACTOR = 0.34;
+export const ADS_FACTOR = 0.74;
+
+// Slide-hopping. Crouching at a run starts a slide; a crouch pressed in the last
+// moments before landing also adds speed, up to a multiple of the gun's top speed.
+export const SLIDE_START = 0.72;
+export const SLIDE_END = 0.42;
+export const SLIDE_TIME = 0.75;
+export const SLIDE_COOLDOWN = 0.55;
+export const SLIDE_FRICTION = 0.95;
+export const SLIDE_BOOST = 1.3;
+export const SLIDE_FRESH = 0.3;
+export const SLIDE_CAP = 1.75;
+export const SLIDE_EYE = 37;
+export const HOP_CAP = 2;
 
 export const PLAYER_RADIUS = 16;
 export const STAND_HEIGHT = 72;
@@ -38,7 +52,7 @@ export const LIMB_MULT = 0.75;
 export const MAP_HALF = 640;
 export const MAP_WALL = 24;
 export const MAX_ACTIVE_HOSTILES = 10;
-export const RESPAWN_TIME = 2.5;
+export const RESPAWN_TIME = 1.5;
 export const BOT_RESPAWN_TIME = 2.5;
 export const MATCH_TIME = 90;
 export const SCORE_TO_WIN = 5;
@@ -46,7 +60,7 @@ export const BUY_TIME = 6;
 export const COUNTDOWN_TIME = 3;
 export const ARMORY_WINDOW = 8;
 export const ROUND_TIME = 90;
-export const ROUND_END_TIME = 4;
+export const ROUND_END_TIME = 8;
 export const WIPE_BEAT = 1.5;
 export const ROUNDS_TO_WIN = 5;
 export const START_CASH = 600;

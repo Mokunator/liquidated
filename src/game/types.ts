@@ -27,6 +27,34 @@ export interface AABB {
 export interface Brush extends AABB {
   kind: BrushKind;
   surface?: 'stone' | 'metal' | 'wood';
+  /** Stops players but not bullets: an open quay edge, a window onto the skyline. */
+  clip?: boolean;
+  /** A roof nobody can walk up to, but a jump pad can reach. */
+  deck?: boolean;
+}
+
+/** Throws whoever stands on it onto one exact spot, however they stepped on. */
+export interface JumpPad {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  /** Launch speed, and seconds until the landing. */
+  vy: number;
+  time: number;
+}
+
+/** Everything the shared movement step has to know about a place. */
+export interface World {
+  readonly brushes: readonly Brush[];
+  /** Half the side of the square play area, in units. */
+  readonly half: number;
+  /** 1 is Earth. */
+  readonly gravity: number;
+  readonly pads: readonly JumpPad[];
 }
 
 export interface Vec3 {

@@ -1,192 +1,16 @@
-import type { FighterSnap, LobbyPlayer, SnapshotMsg } from '../../net/protocol.ts';
 import type { Bot } from '../entities/bots.ts';
 import type { Player } from '../entities/player.ts';
 import type { DamagePopup } from '../types.ts';
 import { viewportSize } from '../engine/mobile.ts';
+import { clock, el } from './dom.ts';
 import { credits, points } from './format.ts';
+import { MatchHud } from './matchHud.ts';
+import type { Thumbnails } from './thumbs.ts';
 import * as THREE from 'three';
 
-function el<T extends HTMLElement>(id: string): T {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing #${id}`);
-  return node as T;
-}
-
-function clockLabel(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
-}
-
-function setText(node: HTMLElement, value: string): void {
-  if (node.textContent !== value) node.textContent = value;
-}
-
-const SEATS = 8;
-const EMPTY_ROSTER: readonly LobbyPlayer[] = [];
-
-function teamOrder(a: FighterSnap, b: FighterSnap): number {
-  if (a.team !== b.team) return a.team === 'emerald' ? -1 : 1;
-  return b.kills - a.kills || a.deaths - b.deaths || a.id - b.id;
-}
-
-class TeamHud {
-  private readonly root = el('hud');
-  private readonly emerald = el('tdm-emerald');
-  private readonly crimson = el('tdm-crimson');
-  private readonly clock = el('tdm-clock');
-  private readonly network = el('tdm-network');
-  private readonly cue = el('tdm-phase');
-  private readonly life = el('tdm-life');
-  private readonly toggle = el<HTMLButtonElement>('tdm-toggle');
-  private readonly board = el('tdm-board');
-  private readonly title = el('tdm-title');
-  private readonly detail = el('tdm-detail');
-  private readonly body = el<HTMLTableSectionElement>('tdm-body');
-  private readonly ranked: FighterSnap[] = [];
-  private readonly names = new Array<string>(SEATS);
-  private snapshot?: SnapshotMsg;
-  private roster = EMPTY_ROSTER;
-  private self = -1;
-  private phase?: SnapshotMsg['phase'];
-  private team = '';
-  private seconds = -1;
-  private humans = -1;
-  private scoreE = -1;
-  private scoreC = -1;
-  private lastNetwork = '';
-  private dead = false;
-  private tenths = 0;
-  private tapped = false;
-  private visible = false;
-  private refresh = 0;
-
-  constructor() {
-    for (let i = 0; i < SEATS; i++) {
-      const row = this.body.insertRow();
-      for (let j = 0; j < 6; j++) row.insertCell();
-    }
-    this.toggle.addEventListener('click', this.toggleBoard);
-  }
-
-  private toggleBoard = (): void => {
-    this.tapped = !this.tapped;
-  };
-
-  reset(): void {
-    this.snapshot = this.phase = undefined;
-    this.roster = EMPTY_ROSTER;
-    this.ranked.length = 0;
-    this.names.fill('');
-    this.tapped = this.dead = false;
-    this.refresh = this.tenths = 0;
-    this.team = this.lastNetwork = '';
-    this.root.removeAttribute('data-team');
-    this.root.classList.remove('tdm-results', 'tdm-dead');
-    this.clock.textContent = '5:00';
-    this.emerald.textContent = this.crimson.textContent = '0';
-    this.cue.textContent = this.life.textContent = this.network.textContent = '';
-    this.showBoard(false);
-  }
-
-  dispose(): void {
-    this.reset();
-    this.toggle.removeEventListener('click', this.toggleBoard);
-    this.body.replaceChildren();
-  }
-
-  sync(snap: SnapshotMsg, roster: readonly LobbyPlayer[], self: number, network: string): void {
-    this.snapshot = snap;
-    this.roster = roster;
-    this.self = self;
-    const me = snap.fighters[self];
-    const team = me?.team ?? '';
-    if (team !== this.team) this.root.dataset.team = this.team = team;
-    if (network !== this.lastNetwork) this.network.textContent = this.lastNetwork = network;
-
-    const changedPhase = this.phase !== snap.phase;
-    const results = snap.phase === 'results';
-    if (changedPhase) {
-      this.phase = snap.phase;
-      this.tapped = false;
-      this.refresh = 0;
-      this.root.classList.toggle('tdm-results', results);
-    }
-    // Outside live play phaseTime counts down to a transition, not the match clock.
-    const seconds = Math.max(0, Math.ceil(snap.phaseTime));
-    if (changedPhase || seconds !== this.seconds || snap.humans !== this.humans ||
-        snap.scoreEmerald !== this.scoreE || snap.scoreCrimson !== this.scoreC) {
-      this.seconds = seconds;
-      this.humans = snap.humans;
-      this.scoreE = snap.scoreEmerald;
-      this.scoreC = snap.scoreCrimson;
-      setText(this.emerald, String(this.scoreE));
-      setText(this.crimson, String(this.scoreC));
-      setText(this.clock, results ? '0:00' : snap.phase === 'live' ? clockLabel(seconds) : '5:00');
-      setText(this.cue, snap.phase === 'warmup' ? `Waiting for players · ${snap.humans}/${SEATS}`
-        : snap.phase === 'countdown' ? `Match starts in ${seconds}s` : '');
-      const winner = !results || this.scoreE === this.scoreC ? '' : this.scoreE > this.scoreC ? 'emerald' : 'crimson';
-      if (this.title.className !== winner) this.title.className = winner;
-      setText(this.title, !results ? 'Team Deathmatch' : winner === 'emerald' ? 'Gold wins'
-        : winner === 'crimson' ? 'Crimson wins' : 'Tie game');
-      setText(this.detail, results ? `Next round in ${seconds}s` : `${snap.arena} · ${snap.humans}/${SEATS} players`);
-    }
-
-    const playing = !results && me?.active && me.connected;
-    const dead = !!playing && !me.alive;
-    const tenths = playing ? Math.max(0, Math.ceil((dead ? me.respawn : me.spawnProtect) * 10)) : 0;
-    if (dead !== this.dead || tenths !== this.tenths) {
-      this.dead = dead;
-      this.tenths = tenths;
-      this.root.classList.toggle('tdm-dead', dead);
-      this.life.textContent = dead && !tenths ? 'Respawning' : tenths
-        ? `${dead ? 'Respawn in' : 'Spawn protected ·'} ${(tenths / 10).toFixed(1)}s` : '';
-    }
-  }
-
-  private showBoard(visible: boolean): void {
-    if (visible === this.visible) return;
-    this.visible = visible;
-    this.board.classList.toggle('hidden', !visible);
-    this.toggle.setAttribute('aria-expanded', String(visible));
-    this.toggle.textContent = visible ? 'Close' : 'Scores';
-    this.refresh = 0;
-  }
-
-  updateBoard(dt: number, held: boolean): void {
-    const snap = this.snapshot;
-    if (!snap) return;
-    this.showBoard(held || this.tapped || snap.phase === 'results');
-    if (!this.visible || (this.refresh -= dt) > 0) return;
-    this.refresh = 0.25;
-
-    // Rosters are dense, snapshots are seat-indexed. Never reorder the server's array.
-    this.names.fill('');
-    for (const player of this.roster) this.names[player.id] = player.name;
-    let count = 0;
-    for (const fighter of snap.fighters) if (fighter.active) this.ranked[count++] = fighter;
-    this.ranked.length = count;
-    this.ranked.sort(teamOrder);
-    for (let i = 0; i < SEATS; i++) {
-      const actor = this.ranked[i];
-      const row = this.body.rows[i]!;
-      if (row.hidden !== !actor) row.hidden = !actor;
-      if (!actor) continue;
-      const mine = actor.id === this.self;
-      const classes = mine ? `${actor.team} you` : actor.team;
-      if (row.className !== classes) row.className = classes;
-      const name = this.names[actor.id] || `Player ${actor.id + 1}`;
-      const cells = row.cells;
-      setText(cells[0]!, mine ? `YOU · ${name}` : name);
-      setText(cells[1]!, actor.team === 'emerald' ? 'Gold' : 'Crimson');
-      setText(cells[2]!, String(actor.kills));
-      setText(cells[3]!, String(actor.deaths));
-      setText(cells[4]!, String(actor.headshots));
-      setText(cells[5]!, !actor.connected ? 'Offline' : !actor.alive ? 'Down' : actor.spawnProtect > 0 ? 'Protected' : 'Alive');
-    }
-  }
-}
-
+/** Vitals, crosshair, damage and the solo modes. `match` adds everything online. */
 export class Hud {
-  private readonly teams = new TeamHud();
+  readonly match: MatchHud;
   private onlineActive = false;
   private debugEl = el<HTMLDivElement>('debug');
   private killfeed = el<HTMLDivElement>('killfeed');
@@ -220,7 +44,6 @@ export class Hud {
   private menu = el<HTMLDivElement>('menu');
   private roundTimer = el<HTMLSpanElement>('round-timer');
   private phaseBanner = el<HTMLDivElement>('alive-line');
-  private level = el<HTMLSpanElement>('level-hud');
   private risk = el<HTMLSpanElement>('risk-hud');
   private roundBanner = el<HTMLDivElement>('round-banner');
   private earned = el<HTMLSpanElement>('wave-earned');
@@ -266,7 +89,8 @@ export class Hud {
   private scoreTimer = 0;
   private proj = new THREE.Vector3();
 
-  constructor(capacity: number) {
+  constructor(capacity: number, thumbs: Thumbnails, signal: AbortSignal) {
+    this.match = new MatchHud(thumbs, signal);
     for (let i = 0; i <= capacity; i++) {
       const row = this.sbBody.insertRow();
       for (let j = 0; j < 6; j++) row.insertCell();
@@ -278,12 +102,7 @@ export class Hud {
       this.damageLayer.appendChild(n);
       this.popupNodes.push(n);
     }
-    for (let i = 0; i < 6; i++) {
-      const n = document.createElement('div');
-      n.className = 'feed-item hidden';
-      this.killfeed.appendChild(n);
-      this.feedNodes.push(n);
-    }
+    for (let i = 0; i < 6; i++) this.feedNodes.push(document.createElement('div'));
     for (let i = 0; i < capacity; i++) {
       const n = document.createElement('div');
       n.className = 'ehp hidden';
@@ -305,7 +124,7 @@ export class Hud {
 
   setOnline(active: boolean, mobile: boolean): void {
     this.mobile = mobile;
-    el('tdm-toggle').classList.toggle('hidden', !active || !mobile);
+    el('board-toggle').classList.toggle('hidden', !active || !mobile);
     if (this.onlineActive === active) return;
     this.onlineActive = active;
     el('hud').classList.toggle('online', active);
@@ -319,24 +138,8 @@ export class Hud {
 
   setPractice(active: boolean): void {
     el('hud').classList.toggle('practice', active);
-    el('pause-mode').textContent = this.onlineActive ? 'Team Deathmatch' : active ? 'Practice · Local vs bots' : 'The Gauntlet';
+    if (!this.onlineActive) el('pause-mode').textContent = active ? 'Practice · Local vs bots' : 'The Gauntlet';
     el('end-mode').textContent = active ? 'Practice · Unscored' : 'Run complete';
-  }
-
-  online(snap: SnapshotMsg, roster: readonly LobbyPlayer[], self: number, network: string): void {
-    if (this.onlineActive) this.teams.sync(snap, roster, self, network);
-  }
-
-  onlineKill(killer: string, victim: string, weapon: string, headshot: boolean, mine: boolean): void {
-    if (!this.onlineActive) return;
-    this.addFeed(`${killer}  ${headshot ? '⊕' : '›'}  ${victim}  ·  ${weapon}`, mine);
-    if (!mine) return;
-    this.killBannerT = 1.05;
-    this.killName.textContent = `Eliminated ${victim}`;
-    this.killTag.textContent = weapon;
-    this.killStack.textContent = '';
-    this.killHead.classList.toggle('hidden', !headshot);
-    this.killBanner.classList.remove('hidden', 'boss');
   }
 
   setMatchEnd(visible: boolean, title: string, score: string, stats = ''): void {
@@ -356,13 +159,13 @@ export class Hud {
   }
 
   reset(): void {
-    this.teams.reset();
+    this.match.reset();
     this.hitT = this.killBannerT = this.calloutT = this.scoreTimer = 0;
     this.lastWeapon = '';
     this.lastHp = this.lastScoreC = -1;
     this.shownGap = 5;
     this.feedLife.fill(0);
-    for (const n of this.feedNodes) n.classList.add('hidden');
+    for (const n of this.feedNodes) n.remove();
     this.killBanner.classList.add('hidden');
     this.roundBanner.classList.add('hidden');
     this.scoreboard.classList.add('hidden');
@@ -371,7 +174,6 @@ export class Hud {
   }
 
   dispose(): void {
-    this.teams.dispose();
     this.sbBody.replaceChildren();
     this.damageLayer.replaceChildren();
     this.hpLayer.replaceChildren();
@@ -386,12 +188,11 @@ export class Hud {
     this.calloutT = hold;
   }
 
-  setWave(mobile: boolean, round: number, remaining: number, quota: number, level: number, risk: boolean): void {
+  setWave(mobile: boolean, round: number, remaining: number, quota: number, risk: boolean): void {
     this.mobile = mobile;
     this.quota = quota;
     this.lastScoreC = -1;
     this.phaseBanner.textContent = mobile ? `W${round}` : `WAVE ${round}`;
-    this.level.textContent = `LV ${level}`;
     this.risk.classList.toggle('hidden', !risk);
     this.lastHostile = remaining <= 2 && remaining > 0;
   }
@@ -400,7 +201,7 @@ export class Hud {
     const t = Math.floor(Math.max(0, timer));
     if (t !== this.lastTimer) {
       this.lastTimer = t;
-      this.roundTimer.textContent = clockLabel(t);
+      this.roundTimer.textContent = clock(t);
     }
     if (emerald !== this.lastScoreE) {
       this.lastScoreE = emerald;
@@ -422,14 +223,13 @@ export class Hud {
     this.hitHead = head;
   }
 
-  private addFeed(message: string, mine = false): void {
+  private addFeed(message: string): void {
     const item = this.feedNodes.pop()!;
     this.feedNodes.unshift(item);
     this.feedLife.copyWithin(1, 0);
     this.feedLife[0] = 4;
     item.textContent = message;
-    item.classList.toggle('mine', mine);
-    item.classList.remove('hidden');
+    item.className = 'feed-item solo';
     this.killfeed.prepend(item);
   }
 
@@ -440,9 +240,8 @@ export class Hud {
     this.killName.textContent = `+${points(earned)}`;
     this.killTag.textContent = recovered > 0 ? `+${Math.ceil(recovered)} HP` : '';
     this.killHead.classList.toggle('hidden', !headshot);
-    this.killBanner.classList.toggle('boss', boss);
+    this.killBanner.className = boss ? 'boss' : '';
     this.killStack.textContent = combo >= 2 ? `${combo}× COMBO` : '';
-    this.killBanner.classList.remove('hidden');
   }
 
   update(
@@ -456,6 +255,7 @@ export class Hud {
     frameMs: number,
     tickRate: number,
     gap: number,
+    network: string,
   ): void {
     if (player.health !== this.lastHp) {
       this.lastHp = player.health;
@@ -505,7 +305,7 @@ export class Hud {
       const done = 1 - player.state.reload / player.def.reloadTime;
       this.reloadBar.style.width = `${Math.round(done * 100)}%`;
     }
-    if (this.killBannerT > 0) {
+    if (!this.onlineActive && this.killBannerT > 0) {
       this.killBannerT = Math.max(0, this.killBannerT - dt);
       if (this.killBannerT <= 0) this.killBanner.classList.add('hidden');
     }
@@ -522,7 +322,7 @@ export class Hud {
     if (this.firemode.textContent !== mode) this.firemode.textContent = mode;
     this.crosshair.style.opacity = player.alive && player.ads < 0.45 ? '1' : '0';
 
-    if (this.onlineActive) this.teams.updateBoard(dt, scoreboard);
+    if (this.onlineActive) this.match.update(dt, scoreboard);
     else {
       this.scoreboard.classList.toggle('hidden', !scoreboard);
       if (!scoreboard) this.scoreTimer = 0;
@@ -566,7 +366,7 @@ export class Hud {
     for (let i = 0; i < this.feedLife.length; i++) {
       if (this.feedLife[i]! <= 0) continue;
       this.feedLife[i] = this.feedLife[i]! - dt;
-      if (this.feedLife[i]! <= 0) this.feedNodes[i]!.classList.add('hidden');
+      if (this.feedLife[i]! <= 0) this.feedNodes[i]!.remove();
     }
     this.updatePopups(popups, camera);
     if (!this.onlineActive) {
@@ -582,7 +382,7 @@ export class Hud {
         `TICK ${tickRate.toFixed(0)} Hz\n` +
         `SPD ${player.speed.toFixed(0)} u/s\n` +
         `POS ${player.pos.x.toFixed(0)} ${player.pos.y.toFixed(0)} ${player.pos.z.toFixed(0)}\n` +
-        `${player.onGround ? 'GROUND' : 'AIR'}${player.crouching ? ' CROUCH' : ''}`;
+        `${player.onGround ? 'GROUND' : 'AIR'}${player.slide > 0 ? ' SLIDE' : player.crouching ? ' CROUCH' : ''}${network && `\n${network}`}`;
     }
   }
 

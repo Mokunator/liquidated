@@ -15,6 +15,8 @@ export class Input {
   lookSensitivity = 0.55;
   pointerLocked = false;
   debugToggle = false;
+  chatKey: '' | 'all' | 'team' = '';
+  inviteKey = false;
   mobile = false;
   touchMoveX = 0;
   touchMoveZ = 0;
@@ -83,14 +85,22 @@ export class Input {
     this.endFrame();
   }
 
-  endFrame(consumed = true): void {
-    if (!consumed) return;
+  /** A new life with the same fingers down: held keys carry on, single presses don't. */
+  respawn(): void {
+    this.consumeMouse();
+    this.adsDown = this.fireDown = this.manualFire = false;
+    this.endFrame();
+  }
+
+  endFrame(): void {
     this.firePressed = false;
     this.reloadPressed = false;
     this.jumpPressed = false;
     this.pausePressed = false;
     this.weaponSlot = 0;
     this.debugToggle = false;
+    this.chatKey = '';
+    this.inviteKey = false;
     this.cycleWeapon = false;
     this.cycleDir = 1;
   }
@@ -170,6 +180,9 @@ export class Input {
       e.preventDefault();
       this.jumpPressed = true;
     }
+    if (e.code === 'KeyT' || e.code === 'Enter') { e.preventDefault(); this.chatKey = 'all'; }
+    if (e.code === 'KeyY') { e.preventDefault(); this.chatKey = 'team'; }
+    if (e.code === 'KeyI') this.inviteKey = true;
     if (e.code === 'Digit1') this.weaponSlot = 1;
     if (e.code === 'Digit2') this.weaponSlot = 2;
     if (e.code === 'Digit3') this.weaponSlot = 3;

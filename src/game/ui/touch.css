@@ -1,6 +1,8 @@
-#touch {
+.touch {
   --hit: clamp(42px, 11.8vh, 62px);
   --fire: calc(var(--hit) * 1.46);
+}
+#touch {
   --floor: max(var(--sb), 10px);
   --edge: max(var(--sr), 2.5vw);
   position: absolute;
@@ -67,6 +69,7 @@
   font: 700 18px var(--display);
 }
 #weapon-slots button[data-slot].on { color: var(--mint); border-color: currentColor; }
+#hud:is(.dead, .results) ~ #touch > :is(#touch-actions, #weapon-slots, #btn-fire-left, #stick-rest, #stick) { display: none; }
 
 .touch #hud { --gutter: 14px; --floor: max(var(--sb), 10px); }
 .touch #top-center { top: max(8px, var(--st)); }
@@ -75,15 +78,13 @@
 .touch .hostiles { padding: 0 6px; gap: 4px; }
 .touch .hostile-label, .touch #hud kbd { display: none; }
 .touch #hud .match-points { padding: 4px 8px; font-size: 8px; gap: 6px; letter-spacing: 0.05em; }
-.touch #level-hud { padding-left: 6px; }
 .touch #round-banner { margin-top: 5px; font-size: 18px; }
 .touch .callout-sub { font-size: 10px; }
 .touch #countdown { font-size: max(36px, 9vh); }
 .touch #kill-banner { bottom: max(17%, calc(var(--sb) + 48px)); }
 .touch #kill-name { font-size: clamp(16px, 4.5vh, 26px); }
 .touch .kill-info { font-size: 10px; gap: 7px; margin-top: 2px; }
-.touch #killfeed { top: max(10px, var(--st)); right: max(calc(var(--sr) + 52px), 70px); gap: 3px; }
-.touch .feed-item { font-size: 9px; padding: 4px 6px; }
+.touch #killfeed { top: max(10px, var(--st)); right: max(calc(var(--sr) + 52px), 66px); gap: 3px; }
 .touch .feed-item:nth-child(n+3) { display: none; }
 .touch #bottom-left, .touch #bottom-right { gap: 4px 10px; padding: 7px 10px; }
 .touch #bottom-left { grid-template-columns: 59px 49px; }
@@ -109,6 +110,18 @@
 .touch #buy-btn b { font-size: 17px; }
 .touch #pause-btn { right: max(var(--sr), var(--gutter)); width: 39px; }
 .touch #pause-btn .icon { width: 16px; }
+#chat-btn { position: absolute; z-index: 4; left: calc(max(var(--sl), 14px) + 68px); top: max(8px, var(--st)); width: 39px; height: 39px; display: grid; place-items: center; border-radius: 5px; background: #081220bf; border: 1px solid #e1ecff45; pointer-events: auto; }
+#chat-btn .icon { width: 17px; height: 17px; }
+.touch #boosts { bottom: auto; top: 56px; left: max(var(--sl), 14px); }
+.touch .boost { min-width: 0; font-size: 11px; padding: 5px 9px 7px 7px; }
+.touch #bottom-left { left: calc(50% - 108px); transform: translateX(-100%); }
+.touch #bottom-right { right: auto; left: calc(50% + 108px); }
+.touch #match-chat { bottom: auto; top: 62px; left: calc(max(4vw, var(--sl)) + var(--fire) + 12px); width: 30vw; }
+/* Results fill a phone, so the two buttons they would cover line up beside them. */
+.touch .results #board { left: max(var(--sl), var(--gutter)); right: calc(max(var(--sr), var(--gutter)) + 47px); width: auto; transform: translateY(-50%); }
+.touch .results #chat-btn { left: auto; right: max(var(--sr), var(--gutter)); top: calc(max(8px, var(--st)) + 47px); }
+.touch #hud.results #match-chat { top: auto; bottom: var(--floor); left: max(var(--sl), var(--gutter)); width: 62vw; }
+.touch #match-chat .chat-form { position: fixed; left: 22%; right: 22%; top: calc(max(8px, var(--st)) + 44px); z-index: 6; }
 @media (max-width: 700px) {
   .touch #killfeed { display: none; }
   .touch #kill-name { font-size: 15px; }

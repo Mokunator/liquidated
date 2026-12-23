@@ -3,6 +3,8 @@ import { viewportSize } from './mobile.ts';
 
 const RADIUS = 36;
 const SPRINT = 0.82;
+/** One tap at a run is a whole slide, however short the tap. */
+const SLIDE_MS = 720;
 
 class Contact {
   id = -1;
@@ -29,6 +31,7 @@ export class TouchControls {
   private readonly fire = new Contact();
   private readonly leftFire = new Contact();
   private jump = -1;
+  private sliding = 0;
   private readonly input: Input;
   private visible = false;
 
@@ -48,6 +51,7 @@ export class TouchControls {
     if (visible) return;
     this.move.id = this.look.id = this.fire.id = this.leftFire.id = this.jump = -1;
     this.stop();
+    window.clearTimeout(this.sliding);
     this.input.reset();
     document.getElementById('btn-ads')?.classList.remove('on');
     document.getElementById('btn-crouch')?.classList.remove('on');
@@ -71,10 +75,16 @@ export class TouchControls {
       case 'btn-jump':
         this.jump = e.pointerId;
         input.touchJump = input.jumpPressed = true;
+        this.crouch(false); // out of a slide and straight into the hop
         return;
       case 'btn-reload': input.reloadPressed = true; return;
       case 'btn-crouch':
-        button.classList.toggle('on', input.touchCrouch = !input.touchCrouch);
+        window.clearTimeout(this.sliding);
+        if (Math.hypot(input.touchMoveX, input.touchMoveZ) > 0.9) {
+          this.crouch(false);
+          this.crouch(true);
+          this.sliding = window.setTimeout(() => this.crouch(false), SLIDE_MS);
+        } else this.crouch(!input.touchCrouch);
         return;
       case 'slot-1': input.weaponSlot = 1; return;
       case 'slot-2': input.weaponSlot = 2; return;
@@ -130,6 +140,11 @@ export class TouchControls {
       this.input.manualFire = this.input.fireDown = this.fire.id !== -1 || this.leftFire.id !== -1;
     }
   };
+
+  private crouch(on: boolean): void {
+    this.input.touchCrouch = on;
+    document.getElementById('btn-crouch')!.classList.toggle('on', on);
+  }
 
   private stop(): void {
     this.move.id = -1;

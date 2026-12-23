@@ -25,11 +25,6 @@ export function weaponUnlockAfter(clearedWave: number): WeaponId | null {
   return null;
 }
 
-export function unlockWaveFor(id: WeaponId): number {
-  if (id === 'pistol' || id === 'knife') return 0;
-  return WEAPON_UNLOCKS.find((unlock) => unlock.id === id)?.afterWave ?? 99;
-}
-
 export function waveQuota(round: number): number {
   if (round <= 1) return 5;
   if (round === 2) return 7;

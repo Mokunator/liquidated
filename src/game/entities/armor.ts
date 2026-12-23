@@ -1,13 +1,15 @@
 import type * as THREE from 'three';
-import { Facets, SIDES, joint } from '../engine/geometry.ts';
-import type { Cosmetics } from '../../net/protocol.ts';
+import { ARMOR, Fabric, Facets, SIDES, joint } from '../engine/geometry.ts';
 import type { EnemyKind } from '../types.ts';
 
+export type PlateFinish = keyof typeof finishes;
+export type Headgear = 'helmet' | 'hood' | 'cyber';
 const finishes = {
   obsidian: [0x202937, 0x394758, 0x566577, 0x202832, 0x8a99a3],
   carbon:   [0x2e353b, 0x505963, 0x707b85, 0x343a42, 0xa2a9a5],
   desert:   [0x524537, 0xac9066, 0xd5bb91, 0x786048, 0xe3cba5],
   arctic:   [0x495561, 0xb4c7d3, 0xe2ebee, 0x647684, 0xf9ffff],
+  gilded:   [0x2a2118, 0xd99b1c, 0xf6cd57, 0x2f2720, 0xffeeb0],
 } as const;
 const jointBlack = 0x111821, webbing = 0x252c34, graphite = 0x17202a, brass = 0xc89c55;
 
@@ -21,25 +23,31 @@ export interface Kit {
   stripe: number;
   heavy: boolean;
   kind?: EnemyKind;
-  headgear: Cosmetics['headgear'];
+  headgear: Headgear;
   body: THREE.Material;
   emission: THREE.Material;
+  /** Enemies use plain facets. Players' pieces also carry a finish. */
+  make(): Facets;
 }
 
-export function kitFor(cosmetics: Cosmetics, led: number, body: THREE.Material, emission: THREE.Material, kind?: EnemyKind): Kit {
-  const [suit, shell, trim, pants, light] = finishes[cosmetics.armor];
+export function kitFor(finish: PlateFinish, headgear: Headgear, led: number, body: THREE.Material, emission: THREE.Material, kind?: EnemyKind): Kit {
+  const [suit, shell, trim, pants, light] = finishes[finish];
   const heavy = kind === 'warden' || kind === 'heavy';
   const stripe = kind === 'warden' ? 0xdca85c : kind === 'heavy' ? 0xe57b2b : kind === 'scout' ? 0xb72c41 :
     kind === 'sniper' ? 0x7784bb : 0xc7d3cf;
-  return { suit, shell, trim, pants, light, led, stripe, heavy, kind, headgear: cosmetics.headgear, body, emission };
+  return { suit, shell, trim, pants, light, led, stripe, heavy, kind, headgear, body, emission,
+    make: () => kind ? new Facets() : new Fabric(finish === 'gilded' ? 0.95 : ARMOR) };
 }
 
-export function helmet(parent: THREE.Group, kit: Kit): THREE.Group {
+export function headJoint(torso: THREE.Group): THREE.Group {
+  return joint(torso, 'mask', 0, 0.615, 0.014);
+}
+
+export function helmet(head: THREE.Group, kit: Kit): void {
   const { shell, trim, suit, stripe, light, led, kind, headgear } = kit;
-  const head = joint(parent, 'mask', 0, 0.615, 0.014);
   const hood = headgear === 'hood';
   const cyber = headgear === 'cyber';
-  const shellMesh = new Facets()
+  const shellMesh = kit.make()
     .loft(jointBlack, [[0, 0.149, 0.14], [0.075, 0.17, 0.156], [0.185, 0.222, 0.208], [0.247, 0.182, 0.181]])
     .loft(graphite, [
       [0.033, 0.105, 0.127, 0, 0.032], [0.081, 0.159, 0.172, 0, 0.031],
@@ -78,7 +86,8 @@ export function helmet(parent: THREE.Group, kit: Kit): THREE.Group {
   if (hood) {
     shellMesh.loft(suit, [[0.199, 0.327, 0.333, 0, 0.011], [0.253, 0.307, 0.337, 0, 0.02],
       [0.318, 0.21, 0.257, 0, -0.003], [0.342, 0.076, 0.123, 0, -0.036]])
-      .loft(stripe, [[0.209, 0.311, 0.308, 0, 0.032], [0.226, 0.305, 0.318, 0, 0.033]]);
+      .loft(stripe, [[0.209, 0.311, 0.308, 0, 0.032], [0.226, 0.305, 0.318, 0, 0.033]])
+      .loft(suit, [[-0.03, 0.2, 0.05, 0, -0.15], [0.1, 0.238, 0.06, 0, -0.142], [0.24, 0.25, 0.07, 0, -0.112]]);
   } else {
     shellMesh.loft(shell, [
       [0.193, 0.242, 0.234, 0, -0.012], [0.222, 0.272, 0.282], [0.266, 0.249, 0.258, 0, -0.008],
@@ -94,14 +103,30 @@ export function helmet(parent: THREE.Group, kit: Kit): THREE.Group {
   }
   shellMesh.attach(head, kit.body);
   glow.attach(head, kit.emission, 'visor');
-  return head;
 }
 
-export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
-  const { suit, shell, trim, pants, light, stripe, led, kind, heavy } = kit;
+/** Belt and hips. */
+/** `fit` lets the webbing out, to go over something looser than body armour. */
+export function belt(hips: THREE.Group, kit: Kit, fit = 1): void {
+  const { suit, trim, pants } = kit;
+  kit.make().loft(pants, [[-0.101, 0.354, 0.215], [-0.046, 0.409, 0.25], [fit > 1 ? 0.02 : 0.12, 0.366, 0.23]]).attach(hips, kit.body);
+  const mesh = kit.make()
+    .loft(graphite, [[0.032, 0.424, 0.286], [0.105, 0.422, 0.281]], 0.192)
+    .box(trim, 0, 0.07, 0.149, 0.121, 0.066, 0.036, 0.01)
+    .box(jointBlack, 0, 0.07, 0.17, 0.082, 0.033, 0.014)
+    .box(brass, 0, 0.07, 0.181, 0.036, 0.014, 0.008);
+  for (const s of SIDES) {
+    mesh.box(suit, s * 0.147, 0.046, 0.125, 0.106, 0.104, 0.075, 0.013, 0, s * 0.45)
+      .box(trim, s * 0.153, 0.071, 0.155, 0.098, 0.042, 0.025, 0.005, 0, s * 0.45);
+  }
+  mesh.attach(hips, kit.body).scale.set(fit, 1, fit);
+}
+
+export function plates(torso: THREE.Group, kit: Kit): void {
+  const { suit, shell, trim, light, stripe, led, kind, heavy } = kit;
   const w = heavy ? 1.19 : kind === 'scout' ? 0.89 : 1;
-  const body = new Facets()
-    .loft(suit, [[-0.023, 0.345, 0.224], [0.154, 0.327, 0.227], [0.44, 0.429 * w, 0.235],
+  const body = kit.make()
+    .loft(suit, [[-0.023, 0.3, 0.19], [0.154, 0.327, 0.227], [0.44, 0.429 * w, 0.235],
       [0.551, 0.508 * w, 0.203], [0.614, 0.295, 0.18]])
     .loft(shell, [[0.163, 0.348 * w, 0.243], [0.222, 0.409 * w, 0.287], [0.396, 0.447 * w, 0.31],
       [0.485, 0.468 * w, 0.293], [0.556, 0.357 * w, 0.252]], 0.19)
@@ -113,12 +138,6 @@ export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
     .box(stripe, 0, 0.434, -0.245, 0.204 * w, 0.019, 0.007)
     .box(webbing, 0, 0.198, -0.218, 0.288 * w, 0.093, 0.04, 0.016);
   const emit = new Facets();
-  const belt = new Facets()
-    .loft(pants, [[-0.101, 0.354, 0.215], [-0.046, 0.409, 0.25], [0.12, 0.366, 0.23]])
-    .loft(graphite, [[0.032, 0.424, 0.286], [0.105, 0.422, 0.281]], 0.192)
-    .box(trim, 0, 0.07, 0.149, 0.121, 0.066, 0.036, 0.01)
-    .box(jointBlack, 0, 0.07, 0.17, 0.082, 0.033, 0.014)
-    .box(brass, 0, 0.07, 0.181, 0.036, 0.014, 0.008);
   for (const s of SIDES) {
     const x = s * w;
     body.plate(heavy ? trim : shell, 0.173, 0.057, [
@@ -131,8 +150,6 @@ export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
       .box(jointBlack, x * 0.17, 0.313, 0.113, 0.092, 0.062, 0.071, 0.009)
       .box(suit, x * 0.163, 0.241, 0.143, 0.093, 0.146, 0.071, 0.014, 0, s * 0.22)
       .box(trim, x * 0.165, 0.269, 0.176, 0.086, 0.048, 0.023, 0.006);
-    belt.box(suit, s * 0.147, 0.046, 0.125, 0.106, 0.104, 0.075, 0.013, 0, s * 0.45)
-      .box(trim, s * 0.153, 0.071, 0.155, 0.098, 0.042, 0.025, 0.005, 0, s * 0.45);
     if (heavy) {
       for (let j = 0; j < 3; j++) body.box(j === 1 ? stripe : shell, x * 0.198, 0.336 + j * 0.07, 0.099,
         0.093, 0.086, 0.155, 0.016, -0.22, 0, s * 0.13);
@@ -173,7 +190,6 @@ export function carrier(torso: THREE.Group, hips: THREE.Group, kit: Kit): void {
     .tube(0xfffae6, [0, 0.42, 0.21], [0, 0.42, 0.213], core * 0.31, core * 0.23, 6)
     .box(led, 0, 0.364, -0.244, 0.101, 0.013, 0.006);
   body.attach(torso, kit.body);
-  belt.attach(hips, kit.body);
   emit.attach(torso, kit.emission, 'core');
 }
 
@@ -183,12 +199,15 @@ export interface Leg {
   ankle: THREE.Group;
 }
 
-export function leg(hips: THREE.Group, s: number, kit: Kit): Leg {
-  const { pants, suit, shell, trim, stripe, heavy } = kit;
+export function legJoints(hips: THREE.Group, s: number): Leg {
   const hip = joint(hips, `hip${s}`, s * 0.112);
   const knee = joint(hip, `knee${s}`, 0, -0.414);
-  const ankle = joint(knee, `ankle${s}`, 0, -0.402);
-  const thigh = new Facets()
+  return { hip, knee, ankle: joint(knee, `ankle${s}`, 0, -0.402) };
+}
+
+export function greave({ hip, knee }: Leg, s: number, kit: Kit): void {
+  const { pants, suit, shell, trim, stripe, heavy } = kit;
+  const thigh = kit.make()
     .loft(pants, [[-0.434, 0.122, 0.136], [-0.326, 0.164, 0.177], [-0.264, 0.153, 0.185],
       [-0.141, 0.197, 0.224], [-0.058, 0.202, 0.211], [0.016, 0.178, 0.193]])
     .tube(webbing, [0, -0.3, 0], [0, -0.264, 0], 0.095, 0.1, 10)
@@ -199,7 +218,7 @@ export function leg(hips: THREE.Group, s: number, kit: Kit): Leg {
     .box(0x94826a, s * 0.061, -0.21, 0.104, 0.041, 0.014, 0.012);
   if (s < 0) thigh.box(jointBlack, -0.128, -0.111, 0.044, 0.038, 0.162, 0.056, 0.009, 0.31);
   thigh.attach(hip, kit.body);
-  const shin = new Facets()
+  const shin = kit.make()
     .loft(suit, [[-0.424, 0.109, 0.114], [-0.3, 0.12, 0.135], [-0.162, 0.154, 0.164, 0, -0.015],
       [-0.082, 0.143, 0.155], [0.042, 0.139, 0.155]])
     .tube(jointBlack, [-0.086, 0, 0], [0.086, 0, 0], 0.071)
@@ -214,7 +233,11 @@ export function leg(hips: THREE.Group, s: number, kit: Kit): Leg {
     .box(stripe, 0, 0.015, 0.127, 0.097, 0.013, 0.006)
     .tube(webbing, [0, -0.354, 0], [0, -0.294, 0], 0.078, 0.082, 10);
   shin.attach(knee, kit.body);
-  const boot = new Facets()
+}
+
+export function combatBoot({ ankle }: Leg, kit: Kit): void {
+  const { shell, trim } = kit;
+  const boot = kit.make()
     .loft(jointBlack, [[-0.104, 0.155, 0.283, 0, 0.062], [-0.079, 0.161, 0.3, 0, 0.062],
       [-0.057, 0.16, 0.29, 0, 0.063]], 0.175)
     .loft(graphite, [[-0.065, 0.156, 0.292, 0, 0.062], [-0.014, 0.159, 0.273, 0, 0.059],
@@ -222,5 +245,4 @@ export function leg(hips: THREE.Group, s: number, kit: Kit): Leg {
     .box(shell, 0, -0.026, 0.152, 0.148, 0.061, 0.101, 0.016, 0.14);
   for (let i = 0; i < 3; i++) boot.box(trim, 0, 0.018 + i * 0.022, 0.121 - i * 0.02, 0.105, 0.01, 0.026, 0, 0.65);
   boot.attach(ankle, kit.body);
-  return { hip, knee, ankle };
 }

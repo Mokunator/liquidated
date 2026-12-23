@@ -126,8 +126,7 @@ export class FireControl {
     }
     state.mag--;
     const kick = def.pattern[Math.min(state.sprayIndex, def.pattern.length - 1)]!;
-    const spread = weaponSpread(def, player.speed, def.maxSpeed, player.onGround, player.crouching, state.sprayIndex)
-      * (1 - player.ads * 0.55);
+    const spread = weaponSpread(def, player.speed, def.maxSpeed, player.onGround, player.crouching, state.sprayIndex, player.ads);
     state.sprayIndex++;
     this.placeMuzzle();
     const m = this.muzzle, dir = this.direction, effects = this.ctx.effects;

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CharacterRig } from '../entities/character.ts';
-import type { WeaponMount } from '../weapons/mount.ts';
-import { alloy } from './geometry.ts';
+import type { WeaponId } from '../types.ts';
+import { WeaponMount } from '../weapons/mount.ts';
+import { applySkin } from '../weapons/skins.ts';
+import { alloy, luminous } from './geometry.ts';
 import { disposeTree } from './resources.ts';
 
 // Third-person bolts and magazines are static. Bake just the solid pieces in
 // mount space, leaving sockets, recoil, LEDs and the flash group independent.
-export function compactWeapon(mount: WeaponMount): WeaponMount {
+// `coat` marks the painted parts, for guns that can wear a skin.
+function compactWeapon(mount: WeaponMount, coated = false): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];
   const retired = new THREE.Group();
   const children = mount.root.children;
@@ -16,23 +19,56 @@ export function compactWeapon(mount: WeaponMount): WeaponMount {
     if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) continue;
     part.updateMatrix();
     part.geometry.deleteAttribute('uv');
+    if (coated) {
+      const coat = new Float32Array(part.geometry.getAttribute('position').count).fill(part.material.userData.coated ? 1 : 0);
+      part.geometry.setAttribute('coat', new THREE.BufferAttribute(coat, 1));
+    }
     parts.push(part.geometry.applyMatrix4(part.matrix));
     retired.add(part);
   }
-  const geometry = mergeGeometries(parts);
+  const geometry = mergeGeometries(parts), material = alloy(0.46, 0.38);
+  const mesh = new THREE.Mesh(geometry, material);
   geometry.computeBoundingSphere();
-  mount.root.add(new THREE.Mesh(geometry, alloy(0.46, 0.38)));
+  mount.root.add(mesh);
   disposeTree(retired);
+  return mesh;
+}
+
+const patterns = new Map<WeaponId, THREE.Group>();
+
+/** A gun as other players carry it. Every copy shares one compact geometry, so
+ * a full room can swap through the whole Gun Game ladder without a hitch. */
+export function worldWeapon(id: WeaponId, skin?: string): WeaponMount {
+  let pattern = patterns.get(id);
+  if (!pattern) {
+    const mount = new WeaponMount(id, false);
+    compactWeapon(mount, true).name = 'solid';
+    pattern = mount.root;
+    pattern.traverse(node => {
+      node.castShadow = false;
+      if (node instanceof THREE.Mesh) node.geometry.userData.shared = node.material.userData.shared = true;
+    });
+    patterns.set(id, pattern);
+  }
+  const root = pattern.clone(true), mount = new WeaponMount(id, false, skin, root);
+  if (skin) {
+    const material = alloy(0.46, 0.38);
+    applySkin(material, skin, true);
+    (root.getObjectByName('solid') as THREE.Mesh).material = material;
+  }
+  mount.reset();
   return mount;
 }
 
 // One rigid bone per animated joint, shared by the solid and unlit batches.
 // Vertices stay local to the joint. Do not bake a lobby pose or world scale.
-function batchRig(rig: CharacterRig, insignia?: THREE.BufferGeometry): THREE.BufferGeometry {
-  compactWeapon(rig.gear);
+function batchRig(rig: CharacterRig, insignia?: THREE.Mesh[]): THREE.BufferGeometry {
+  if (rig.kind) compactWeapon(rig.gear);
   const armor: THREE.Mesh[] = [], lights: THREE.Mesh[] = [];
+  const carried = new Set<THREE.Object3D>();
+  rig.gear.root.traverse(node => { carried.add(node); });
   rig.root.traverse(node => {
-    if (!(node instanceof THREE.Mesh)) return;
+    if (!(node instanceof THREE.Mesh) || insignia?.includes(node)) return; // the bands go last, so they can be found again
     node.castShadow = false;
     if (node.material === rig.body) armor.push(node);
     else if (rig.kind && node.parent === rig.gear.root && node.material instanceof THREE.MeshStandardMaterial) {
@@ -42,9 +78,7 @@ function batchRig(rig: CharacterRig, insignia?: THREE.BufferGeometry): THREE.Buf
       node.material = rig.body;
       armor.push(node);
     }
-    else if (node.parent === rig.head || node.parent === rig.torso) {
-      if (node.material instanceof THREE.MeshBasicMaterial) lights.push(node);
-    }
+    else if (node.material instanceof THREE.MeshBasicMaterial && !carried.has(node)) lights.push(node);
   });
 
   // Gauntlet firearms are fixed. Their emitter can follow the gun joint in
@@ -55,9 +89,9 @@ function batchRig(rig: CharacterRig, insignia?: THREE.BufferGeometry): THREE.Buf
     if (emitter instanceof THREE.Mesh) lights.push(emitter);
   }
   if (insignia) {
-    const tabs = new THREE.Mesh(insignia, lights[0]!.material);
-    rig.torso.add(tabs);
-    lights.push(tabs);
+    const material = lights[0]?.material ?? luminous();
+    for (const tab of insignia) tab.material = material;
+    lights.push(...insignia);
   }
 
   const identity = new THREE.Matrix4();
@@ -112,9 +146,9 @@ export function batchCharacter(rig: CharacterRig): void {
   if (!rig.root.children.some(child => child instanceof THREE.SkinnedMesh)) batchRig(rig);
 }
 
-/** Append the team tabs to the luminous draw; only their colors change on a team swap. */
-export function batchRemoteCharacter(rig: CharacterRig, tabs: THREE.BufferGeometry): (hex: number) => void {
-  const count = tabs.getAttribute('position').count;
+/** Append the team bands to the luminous draw; only their colors change on a team swap. */
+export function batchRemoteCharacter(rig: CharacterRig, tabs: THREE.Mesh[]): (hex: number) => void {
+  const count = tabs.reduce((n, tab) => n + tab.geometry.getAttribute('position').count, 0);
   const colors = batchRig(rig, tabs).getAttribute('color');
   const tint = new THREE.Color();
   return hex => {

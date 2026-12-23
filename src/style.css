@@ -112,7 +112,7 @@ body.landing #menu, body:not(.landing) #landing, body.lobby #hud { display: none
   backdrop-filter: blur(16px);
   pointer-events: auto;
 }
-.kicker, .choice-label, .card-top, .board-key, .map-k, .rotate-hint, .match-points {
+.kicker, .card-top, .map-k, .rotate-hint, .match-points {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -205,7 +205,7 @@ input[role='switch']:checked::before { transform: translateX(18px); background: 
   .outline { height: 36px; padding: 0 14px; font-size: 12px; }
   .cta { height: clamp(39px, 11.6vh, 57px); font-size: clamp(21px, 5.7vh, 30px); padding: 0 16px; }
   .note { font-size: 11px; }
-  .kicker, .choice-label, .card-top, .board-key, .map-k { font-size: 10px; }
+  .kicker, .card-top, .map-k { font-size: 10px; }
 }
 @media (max-aspect-ratio: 26/25) {
   :root { --pad: clamp(15px, 5vw, 45px); --header: 96px; }

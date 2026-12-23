@@ -40,7 +40,7 @@ export function texture(source: HTMLCanvasElement, max: number, repeat = false):
   return map;
 }
 
-function grit(c: Paint, density: number): void {
+export function grit(c: Paint, density: number): void {
   const rng = randomSequence(883);
   const image = c.getImageData(0, 0, c.canvas.width, c.canvas.height);
   const px = image.data;
@@ -170,6 +170,70 @@ function project(g: THREE.BufferGeometry): void {
   g.setAttribute('uv', uv);
 }
 
+interface Label { text: string; color: string; back: string; x: number; y: number; z: number; w: number; yaw: number; flat: boolean }
+const LABEL_W = 512, LABEL_H = 128;
+
+/** Every sign on a map in one texture and one draw. */
+function lettering(labels: readonly Label[], max: number): THREE.Mesh {
+  const kinds = new Map<string, number>();
+  for (const l of labels) { const key = `${l.text}|${l.color}|${l.back}`; if (!kinds.has(key)) kinds.set(key, kinds.size); }
+  const rows = Math.ceil(kinds.size / 4), height = 2 ** Math.ceil(Math.log2(rows * LABEL_H));
+  const atlas = canvas(4 * LABEL_W, height, c => {
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const [key, i] of kinds) {
+      const [text, color, back] = key.split('|') as [string, string, string], x = i % 4 * LABEL_W, y = Math.floor(i / 4) * LABEL_H;
+      if (back) { c.fillStyle = back; c.fillRect(x + 4, y + 4, LABEL_W - 8, LABEL_H - 8); c.strokeStyle = color; c.lineWidth = 3; c.strokeRect(x + 12, y + 12, LABEL_W - 24, LABEL_H - 24); }
+      c.fillStyle = color;
+      c.font = `900 ${back ? 74 : 104}px "Arial Narrow", Arial, sans-serif`;
+      c.fillText(text, x + LABEL_W / 2, y + LABEL_H / 2 + 5, LABEL_W - 44);
+    }
+  });
+  const position: number[] = [], normal: number[] = [], uv: number[] = [], index: number[] = [];
+  labels.forEach((l, i) => {
+    const k = kinds.get(`${l.text}|${l.color}|${l.back}`)!, u = k % 4 / 4, v = 1 - Math.floor(k / 4) * LABEL_H / height, h = l.w * LABEL_H / LABEL_W;
+    const cos = Math.cos(l.yaw), sin = Math.sin(l.yaw);
+    for (const [dx, dy] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const) {
+      const a = dx * l.w, b = dy * h;
+      if (l.flat) { position.push(l.x + a * cos - b * sin, l.y + 0.3, l.z - a * sin - b * cos); normal.push(0, 1, 0); }
+      else { position.push(l.x + a * cos, l.y + b, l.z - a * sin); normal.push(sin, 0, cos); }
+      uv.push(u + (dx + 0.5) / 4, v + (dy - 0.5) * LABEL_H / height);
+    }
+    const n = i * 4;
+    index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({
+    map: texture(atlas, max), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3,
+  }));
+  mesh.receiveShadow = true;
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/** Soft dark edges where things meet the floor, and whatever else a map wants burnt in. */
+export function contact(arena: Arena, size: number, more?: (c: Paint) => void, strength = 10): HTMLCanvasElement {
+  return canvas(size, size, c => {
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, size, size);
+    c.translate(size / 2, size / 2);
+    c.scale(size / 2 / arena.half, size / 2 / arena.half);
+    more?.(c);
+    c.fillStyle = `rgba(20, 22, 40, ${strength / 255})`;
+    for (const b of arena.brushes) {
+      if (b.miny > 60 || b.clip || b.piece === 'floor' || b.piece === 'stairs' && b.miny + b.maxy > 40) continue;
+      for (let i = 0; i < 12; i++) {
+        const d = 1 + 0.19 * i * i;
+        c.fillRect(b.minx - d, b.minz - d, b.maxx - b.minx + 2 * d, b.maxz - b.minz + 2 * d);
+      }
+    }
+  });
+}
+
 /** One static draw per finish. Only cutouts, painted signs and the skyline
  * need additional materials. Everything in the root shares one lifetime. */
 export class Art {
@@ -178,6 +242,10 @@ export class Art {
   readonly trim = new Facets();
   readonly steel = new Facets();
   readonly lamps = new Facets();
+  readonly glass = new Facets();
+  private readonly labels: Label[] = [];
+  /** The first two maps paint their whole floor. The others lay their own. */
+  private laid = false;
   readonly max: number;
   constructor(anisotropy: number) { this.max = anisotropy; }
 
@@ -214,22 +282,64 @@ export class Art {
     }));
   }
 
+  /** Flat lettering, any amount of it, for the price of one draw. */
+  label(text: string, x: number, y: number, z: number, w: number, color: string, back = '', yaw = 0, flat = false): void {
+    this.labels.push({ text, color, back, x, y, z, w, yaw, flat });
+  }
+
+  /** A repeating surface with one shading map over all of it. `area` is minx, minz, maxx, maxz. */
+  floor(arena: Arena, area: readonly [number, number, number, number], tile: HTMLCanvasElement, span: number, shade: HTMLCanvasElement, material: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial): void {
+    const [minx, minz, maxx, maxz] = area, w = maxx - minx, d = maxz - minz, side = arena.half * 2;
+    const map = texture(tile, this.max, true), ao = texture(shade, this.max);
+    map.repeat.set(w / span, d / span);
+    ao.repeat.set(w / side, d / side);
+    ao.offset.set((minx + arena.half) / side, (arena.half - maxz) / side);
+    ao.colorSpace = THREE.NoColorSpace;
+    material.map = map;
+    material.aoMap = ao;
+    material.customProgramCacheKey = () => 'floor';
+    // Darken sunlight as well as skylight: these are dirt and edges, not just shade.
+    material.onBeforeCompile = s => {
+      s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `
+        float worn = texture2D(aoMap, vAoMapUv).r;
+        reflectedLight.directDiffuse *= worn; reflectedLight.indirectDiffuse *= worn;`);
+    };
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+    mesh.rotation.x = -HALF_PI;
+    mesh.position.set((minx + maxx) / 2, 0, (minz + maxz) / 2);
+    mesh.receiveShadow = true;
+    this.root.add(mesh);
+    this.laid = true;
+  }
+
   finish(arena: Arena): THREE.Group {
-    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(1280, 1280),
-      new THREE.MeshLambertMaterial({ map: texture(ground(arena), this.max) }));
-    groundMesh.rotation.x = -HALF_PI;
-    groundMesh.receiveShadow = true;
-    this.root.add(groundMesh);
-    const masonry = this.plaster.attach(this.root, new THREE.MeshLambertMaterial({
-      map: texture(stucco(), this.max, true), vertexColors: true,
-    }));
-    project(masonry.geometry);
+    if (!this.laid) {
+      const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(1280, 1280),
+        new THREE.MeshLambertMaterial({ map: texture(ground(arena), this.max) }));
+      groundMesh.rotation.x = -HALF_PI;
+      groundMesh.receiveShadow = true;
+      this.root.add(groundMesh);
+    }
+    if (!this.plaster.empty) {
+      const masonry = this.plaster.attach(this.root, new THREE.MeshLambertMaterial({
+        map: texture(stucco(), this.max, true), vertexColors: true,
+      }));
+      project(masonry.geometry);
+      masonry.castShadow = masonry.receiveShadow = true;
+    }
     const trim = this.trim.attach(this.root, new THREE.MeshLambertMaterial({ vertexColors: true }));
     const metal = this.steel.attach(this.root, new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.44, metalness: 0.37,
     }));
     this.lamps.attach(this.root, luminous());
-    for (const mesh of [masonry, trim, metal]) mesh.castShadow = mesh.receiveShadow = true;
+    for (const mesh of [trim, metal]) mesh.castShadow = mesh.receiveShadow = true;
+    if (!this.glass.empty) {
+      const panes = this.glass.attach(this.root, new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide,
+      }));
+      panes.renderOrder = 2;
+    }
+    if (this.labels.length) this.root.add(lettering(this.labels, this.max));
     this.root.traverse(node => { node.updateMatrix(); node.matrixAutoUpdate = false; });
     return this.root;
   }

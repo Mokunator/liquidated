@@ -10,7 +10,7 @@ import { enemyShotDamage, rangeFalloff } from '../src/game/weapons/ballistics.ts
 import { buildBrushes, createArena, PLAYER_SPAWN, findPath, nearestWaypoint } from '../src/game/maps/map.ts';
 import { FIREARMS, type Brush } from '../src/game/types.ts';
 import { RELOAD, WEAPONS } from '../src/game/weapons/weapons.ts';
-import { applyXp, MAX_LEVEL, mergeProgress, rankForLevel, xpToNext } from '../src/game/persistence/progression.ts';
+import { applyXp, MAX_LEVEL, rankForLevel, xpToNext } from '../src/game/persistence/progression.ts';
 import { credits, points } from '../src/game/ui/format.ts';
 
 const clock = new MatchClock();
@@ -73,10 +73,11 @@ const room: Brush[] = [
   { kind: 'ramp', minx: 100, maxx: 150, miny: 0, maxy: 32, minz: -50, maxz: 50 },
   { kind: 'wall', minx: -200, maxx: -120, miny: 57, maxy: 120, minz: -50, maxz: 50 },
 ];
+const world = { brushes: room, half: 640, gravity: 1, pads: [] };
 const forward = {x: 0, y: 0, z: 0}, right = {...forward};
 function move(n: number, x: number, crouch = false, jump = false, mobile = false) {
   for (let i = 0; i < n; i++) {
-    p.tickMove(TICK_DT, x, 0, false, crouch, jump, room, forward, right, mobile);
+    p.tickMove(TICK_DT, x, 0, false, crouch, jump, world, forward, right, mobile);
     assert.ok(fits(p.pos, p.height, 16, room));
   }
 }
@@ -138,12 +139,8 @@ assert.equal(loadout.maxHealth, 100);
 loadout.rewardWeapon('g18');
 assert.equal(loadout.weapon, 'g18');
 const stats = { level: 1, xp: xpToNext(1) - 10 };
-const stored = { ...stats };
 assert.ok(applyXp(stats, 25));
 assert.deepEqual(stats, { level: 2, xp: 15 });
-mergeProgress(stored, stats.level, stats.xp);
-mergeProgress(stored, 1, 320);
-assert.deepEqual(stored, stats);
 assert.ok(applyXp(stats, 1000000));
 assert.deepEqual(stats, { level: MAX_LEVEL, xp: 0 });
 assert.ok(!applyXp(stats, 100));
@@ -185,7 +182,7 @@ for (const id of ['mirage', 'apex'] as const) {
   p.spawn(x, 0, z, geometry);
   p.yaw = Math.PI;
   for (let i = 0; i < TICK_RATE; i++) {
-    p.tickMove(TICK_DT, 0, 1, false, false, false, geometry, forward, right);
+    p.tickMove(TICK_DT, 0, 1, false, false, false, arena, forward, right);
     assert.ok(fits(p.pos, 72, 16, geometry));
   }
   assert.ok(p.pos.y >= (id === 'mirage' ? 72 : 64) && p.onGround, `stairs: ${id}, ${JSON.stringify(p.pos)}`);

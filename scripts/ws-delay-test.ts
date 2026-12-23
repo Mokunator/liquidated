@@ -6,8 +6,9 @@ import { attachArena } from '../server/src/arena.ts';
 import { Tickets } from '../server/src/tickets.ts';
 import { TICK_DT } from '../src/game/constants.ts';
 import { Player } from '../src/game/entities/player.ts';
-import { buildBrushes } from '../src/game/maps/map.ts';
-import { DEFAULT_COSMETICS, PROTOCOL_VERSION, emptySnapshot } from '../src/net/protocol.ts';
+import { defaultOutfit } from '../src/game/cosmetics/catalog.ts';
+import { loadMap } from '../src/game/maps/map.ts';
+import { PROTOCOL_VERSION, emptySnapshot } from '../src/net/protocol.ts';
 import {
   BIN_EVENT, BIN_PONG, BIN_SNAPSHOT, decodeEvent, decodePingTime, decodeSnapshot, encodeInput, encodePing,
 } from '../src/net/binary.ts';
@@ -50,19 +51,19 @@ async function proxy(upstreamPort: number, rtt: number, port = 0, stall = 0) {
 async function duel(rtt: number, stall: number) {
   const server = http();
   const tickets = new Tickets(undefined);
-  const stop = attachArena(server, {
-    region: 'test', allowed: () => true, report: () => {},
+  const arena = attachArena(server, {
+    region: 'test', allowed: () => true, report: () => new Map(),
     authenticate: ticket => tickets.redeem(ticket, 'test'),
   });
   const link = await proxy(await listen(server), rtt, 0, stall);
   const a = new WebSocket(`ws://127.0.0.1:${link.port}/arena`);
   const b = new WebSocket(`ws://127.0.0.1:${link.port}/arena`);
   const local = new Player(), prediction = new Prediction(local);
-  const frames = new SnapshotBuffer(), brushes = buildBrushes('mirage');
+  const frames = new SnapshotBuffer(), map = loadMap('apex');
   const remote = emptySnapshot();
   const pings: number[] = [];
   let start = 0, nextInput = 0, mover = -1, moved = false, shot = 0, confirmed = 0;
-  let scored = false, death = false, immediate = false;
+  let scored = false, death = false, immediate = false, code = '', placed = false;
   let pump: ReturnType<typeof setInterval> | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -75,13 +76,24 @@ async function duel(rtt: number, stall: number) {
           try {
             if (typeof data === 'string') {
               const msg = JSON.parse(data);
-              if (msg.type === 'welcome') {
-                const ticket = tickets.issue({ ...DEFAULT_COSMETICS, wallet: `guest_${i}`, callsign: `Test${i}` }, 'test');
-                ws.send(JSON.stringify({ type: 'join', version: PROTOCOL_VERSION, ticket, primary: 'rail', secondary: 'pistol' }));
-                ws.send(encodePing(performance.now()));
-              }
               if (msg.type === 'error') throw new Error(msg.message);
-              if (msg.type === 'joined' && i === 0) mover = msg.slot;
+              if (msg.type === 'joined') {
+                if (i === 0) mover = msg.slot;
+                code = msg.room.code;
+              }
+              // The second player follows the first into the room they made.
+              if (msg.type === 'welcome' ? i === 0 : msg.type === 'joined' && i === 0) {
+                const who = msg.type === 'welcome' ? 0 : 1;
+                const ticket = tickets.issue({ wallet: `guest_${who}`, callsign: `Test${who}`, outfit: defaultOutfit(), level: 1, rating: 1000 }, 'test');
+                const target = who ? { code } : { create: { mode: 'duel', map: 'apex', seats: 2, minutes: 2, bots: false, open: false } };
+                const send = () => {
+                  const socket = who ? b : a;
+                  socket.send(JSON.stringify({ type: 'join', version: PROTOCOL_VERSION, ticket, target, primary: 'rifle', secondary: 'deagle' }));
+                  socket.send(encodePing(performance.now()));
+                };
+                if (!who || b.readyState === WebSocket.OPEN) send();
+                else b.onopen = send;
+              }
               return;
             }
             const type = new Uint8Array(data)[0], now = performance.now();
@@ -107,12 +119,22 @@ async function duel(rtt: number, stall: number) {
             }
             const f = frames.push(data, now);
             if (f.phase !== 'live') return;
-            const me = f.fighters[mover]!;
-            prediction.reconcile(me, f.t, true, brushes);
-            scored ||= me.kills === 1 && f.scoreEmerald + f.scoreCrimson === 1;
+            if (!placed) {
+              // Face to face down an open lane, wherever the spawns were.
+              placed = true;
+              for (const s of arena.rooms.find(code)!.sim.bodies) if (s) {
+                Object.assign(s.player.pos, { x: 0, y: 0.04, z: s.id === mover ? -330 : 330 });
+                s.history.clear();
+              }
+              return;
+            }
+            const me = f.fighters[mover]!, self = f.self!;
+            if (!start && Math.abs(self.z + 330) > 1) return;
+            prediction.reconcile(self, f.t, true, map);
+            scored ||= me.kills === 1 && me.score === 1;
             if (scored && death && confirmed && now > confirmed + 100) {
               assert.equal(f.fighters[1 - mover]!.alive, false);
-              assert.ok(me.ack > 0 && Math.abs(me.z) < 480, 'authoritative movement');
+              assert.ok(self.ack > 0 && self.z > -310 && self.z < -200, `authoritative movement ${self.z}`);
               done();
             }
             if (start) return;
@@ -121,13 +143,14 @@ async function duel(rtt: number, stall: number) {
               const time = performance.now();
               while (nextInput <= time) {
                 const cmd = prediction.begin();
-                cmd.yaw = me.team === 'emerald' ? Math.PI : 0;
+                cmd.yaw = Math.PI;
+                cmd.slot = nextInput === start ? 2 : 0;
                 cmd.mz = nextInput - start <= 310 ? 1 : 0;
                 cmd.fire = !shot && nextInput - start > 750;
-                const z = local.pos.z;
-                const fired = prediction.predict(cmd, brushes);
+                const z = local.pos.z, mag = local.weapons.deagle.mag;
+                const fired = prediction.predict(cmd, map);
                 if (nextInput === start) moved = Math.abs(local.pos.z - z) > 0;
-                if (fired) { shot = time; immediate = local.state.mag === 7 && !confirmed; }
+                if (fired) { shot = time; immediate = local.state.mag === mag - 1 && !confirmed; }
                 a.send(encodeInput(cmd));
                 nextInput += TICK_DT * 1000;
               }
@@ -144,7 +167,7 @@ async function duel(rtt: number, stall: number) {
       corrections: prediction.corrections, snaps: prediction.snaps });
   } finally {
     if (pump) clearInterval(pump);
-    a.close(); b.close(); link.close(); stop(); server.close();
+    a.close(); b.close(); link.close(); arena.stop(); server.close();
   }
 }
 

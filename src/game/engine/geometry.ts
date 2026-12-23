@@ -24,10 +24,25 @@ export function luminous(): THREE.MeshBasicMaterial {
 // Build once, render one indexed mesh per moving, single-material assembly.
 // Every facet has its own normal so bevels pick up rim light at grazing angles.
 export class Facets {
-  private readonly vertices: number[] = [];
+  protected readonly vertices: number[] = [];
   private readonly indices: number[] = [];
   private readonly colors: number[] = [];
   private readonly color = new THREE.Color();
+
+  get empty(): boolean { return !this.vertices.length; }
+
+  /** Pick up another assembly, optionally moved, turned and scaled into place. */
+  add(other: Facets, at?: THREE.Matrix4): this {
+    const from = this.vertices.length / 3, v = new THREE.Vector3();
+    for (let i = 0; i < other.vertices.length; i += 3) {
+      v.fromArray(other.vertices, i);
+      if (at) v.applyMatrix4(at);
+      this.vertices.push(v.x, v.y, v.z);
+    }
+    for (const i of other.indices) this.indices.push(i + from);
+    for (const c of other.colors) this.colors.push(c);
+    return this;
+  }
 
   /** Planar trim and single-sided cloth or foliage, counter-clockwise. */
   panel(color: number, a: Point, b: Point, c: Point, d?: Point): this {
@@ -149,4 +164,75 @@ export class Facets {
     parent.add(mesh);
     return mesh;
   }
+}
+
+/** How a surface takes the light, from wool to polished gold. */
+export const CLOTH = 0, SKIN = 0.16, RUBBER = 0.3, LEATHER = 0.42, ARMOR = 0.6, METAL = 1;
+
+/** Facets that also remember a finish per vertex, so skin, cotton, leather and
+ * gold share one material and one draw call. */
+export class Fabric extends Facets {
+  private readonly gloss: number[] = [];
+  private finish: number;
+
+  constructor(finish = CLOTH) {
+    super();
+    this.finish = finish;
+  }
+
+  /** Applies to everything added after it. */
+  as(finish: number): this {
+    this.settle();
+    this.finish = finish;
+    return this;
+  }
+
+  private settle(): void {
+    const want = this.vertices.length / 3;
+    while (this.gloss.length < want) this.gloss.push(this.finish);
+  }
+
+  override add(other: Facets, at?: THREE.Matrix4): this {
+    this.settle();
+    super.add(other, at);
+    if (other instanceof Fabric) {
+      other.settle();
+      for (const g of other.gloss) this.gloss.push(g);
+    }
+    return this;
+  }
+
+  override geometry(): THREE.BufferGeometry {
+    this.settle();
+    const g = super.geometry();
+    g.setAttribute('gloss', new THREE.Float32BufferAttribute(this.gloss, 1));
+    return g;
+  }
+}
+
+export interface FabricMaterial extends THREE.MeshStandardMaterial {
+  /** A rim of light in the team's colour, so sides read at a glance on any outfit. */
+  readonly rim: { value: THREE.Vector4 };
+}
+
+export function fabric(): FabricMaterial {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }) as FabricMaterial;
+  const rim = { value: new THREE.Vector4(0, 0, 0, 0) };
+  Object.defineProperty(material, 'rim', { value: rim });
+  material.customProgramCacheKey = () => 'fabric';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.rim = rim;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float gloss;\nvarying float vGloss;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = gloss;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGloss;\nuniform vec4 rim;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.94, 0.27, vGloss);')
+      // Without a reflection map a true metal goes black in shadow. Stop short of it.
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.52 * smoothstep(0.35, 1.0, vGloss);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float edge = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+        totalEmissiveRadiance += rim.rgb * rim.a * pow(edge, 2.2);`);
+  };
+  return material;
 }

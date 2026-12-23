@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { alloy, Facets, luminous } from '../engine/geometry.ts';
+import { applySkin } from './skins.ts';
 
 const TILE = 128;
 
@@ -58,11 +59,16 @@ export class Machining {
   readonly emit = luminous();
   readonly detail: boolean;
 
-  constructor(detail: boolean) {
+  constructor(detail: boolean, skin?: string) {
     this.detail = detail;
     if (detail) {
       surface(this.steel, false);
       surface(this.composite, true);
+    }
+    // Paint covers the metal and the furniture. Grips, sights and screws stay as they are.
+    for (const material of [this.steel, this.composite]) {
+      material.userData.coated = true;
+      applySkin(material, skin);
     }
   }
 

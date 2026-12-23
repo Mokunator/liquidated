@@ -3,7 +3,8 @@ import { FIREARMS, type Firearm, type WeaponId } from '../types.ts';
 export type Surface = 'stone' | 'wood' | 'metal';
 export type ReloadCue = 'release' | 'seat' | 'rack';
 export type Mood = 'combat' | 'boss';
-export type Sound = WeaponId | ReloadCue | Surface | 'hit' | 'dink' | 'hurt' | 'tick' | 'go' | 'kill' | 'clear' | 'unlock' | 'level';
+export type Sound = WeaponId | ReloadCue | Surface | 'hit' | 'dink' | 'hurt' | 'tick' | 'go' | 'kill' | 'clear' | 'unlock' | 'level'
+  | 'coins' | 'heal' | 'power' | 'pad' | 'slide' | 'multi' | 'win' | 'lose';
 
 // One synthesis pass at load time. Decay times are in seconds; every layer
 // gets its own attack and short release to avoid clicks at buffer boundaries.
@@ -117,6 +118,22 @@ export function soundBank(): Record<Sound, AudioBuffer> {
   bank.tick = phrase(784); bank.go = phrase(1046, 1568);
   bank.kill = phrase(523, 784); bank.clear = phrase(392, 523, 784);
   bank.unlock = phrase(784, 988); bank.level = phrase(523, 659, 784, 1046);
+  // A handful of coins hitting stone, no two landing alike.
+  const coins = new Sample(0.62);
+  for (let i = 0; i < 9; i++) {
+    const at = 0.02 + i * 0.041 + (i % 3) * 0.013, hz = 3150 + (i * 733) % 1500, loud = 0.3 * (1 - i * 0.075);
+    coins.tone(at, hz, loud, 0.05).tone(at, hz * 1.51, loud * 0.6, 0.032).noise(at, loud * 0.8, 0.005, 0.95, 0.4);
+  }
+  bank.coins = coins.buffer;
+  bank.heal = new Sample(0.42).tone(0, 659, 0.34, 0.09, 0, 0.012).tone(0.075, 880, 0.36, 0.11, 0, 0.012).buffer;
+  bank.power = new Sample(0.8).tone(0, 196, 0.4, 0.2, 320, 0.02).tone(0.05, 392, 0.3, 0.2, 260, 0.02)
+    .tone(0.17, 784, 0.32, 0.17, 0, 0.01).tone(0.25, 1175, 0.26, 0.15, 0, 0.01).buffer;
+  bank.pad = new Sample(0.5).tone(0, 210, 0.7, 0.13, -130, 0.004).tone(0.01, 420, 0.3, 0.16, 560, 0.01)
+    .noise(0, 0.9, 0.11, 0.22, 0.05, 0.02).buffer;
+  bank.slide = new Sample(0.5).noise(0, 1.25, 0.15, 0.2, 0.05, 0.035).noise(0.05, 0.4, 0.12, 0.55, 0.25, 0.05).buffer;
+  bank.multi = new Sample(0.75).tone(0, 98, 0.5, 0.16, 90, 0.004).tone(0, 587, 0.3, 0.1, 0, 0.004)
+    .tone(0.07, 880, 0.32, 0.12, 0, 0.004).tone(0.14, 1175, 0.34, 0.19, 0, 0.004).buffer;
+  bank.win = phrase(523, 659, 784, 1046, 1318); bank.lose = phrase(440, 392, 330);
   return bank;
 }
 

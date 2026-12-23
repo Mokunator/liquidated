@@ -47,15 +47,16 @@ async function requestNonce(wallet: string): Promise<string> {
   return data.nonce;
 }
 
-export async function verifyLogin(wallet: string, nonce: string, signature: string): Promise<{ token: string; profile: unknown }> {
+/** `guestToken` proves who this device was playing as, so that progress moves to the wallet. */
+export async function verifyLogin(wallet: string, nonce: string, signature: string, guestToken?: string): Promise<{ token: string; profile: unknown; merged: boolean }> {
   const res = await fetch(`${apiBase()}/auth/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ wallet, nonce, signature }),
+    body: JSON.stringify({ wallet, nonce, signature, guestToken }),
   });
-  const data = (await res.json()) as { token?: string; profile?: unknown; error?: string };
+  const data = (await res.json()) as { token?: string; profile?: unknown; merged?: boolean; error?: string };
   if (!res.ok || !data.token) throw new Error(data.error ?? 'Login failed');
-  return { token: data.token, profile: data.profile ?? null };
+  return { token: data.token, profile: data.profile ?? null, merged: !!data.merged };
 }
 
 export async function connectPhantom(): Promise<SignedLogin> {

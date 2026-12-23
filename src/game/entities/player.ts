@@ -1,10 +1,21 @@
 import {
+  ADS_FACTOR,
   CROUCH_EYE,
   CROUCH_HEIGHT,
   GRAVITY,
+  HOP_CAP,
   JUMP_VELOCITY,
   MAX_HEALTH,
   PLAYER_RADIUS,
+  SLIDE_BOOST,
+  SLIDE_CAP,
+  SLIDE_COOLDOWN,
+  SLIDE_END,
+  SLIDE_EYE,
+  SLIDE_FRESH,
+  SLIDE_FRICTION,
+  SLIDE_START,
+  SLIDE_TIME,
   SPAWN_PROTECT,
   STAND_EYE,
   STAND_HEIGHT,
@@ -15,10 +26,14 @@ import { canAfford, weaponPrice } from '../weapons/economy.ts';
 import { clampToArena, depenetrate, fits, moveActor, offPlayableMap, probeGround } from '../engine/collision.ts';
 import { damp, hypot2, yawForward, yawRight } from '../engine/math.ts';
 import { airMove, groundMove, wishSpeedFor } from '../engine/movement.ts';
-import type { Brush, Vec3, WeaponId, WeaponState } from '../types.ts';
+import type { Brush, Vec3, WeaponId, WeaponState, World } from '../types.ts';
 import { WEAPON_IDS } from '../types.ts';
 import { createWeaponState, resetWeaponState, RELOAD, WEAPONS } from '../weapons/weapons.ts';
 import { DAMAGE_GRACE } from '../weapons/ballistics.ts';
+
+const PAD_REACH = 8;
+export const SPEED_BOOST = 1.35;
+export const DOUBLE_DAMAGE = 2;
 
 export class Player {
   private readonly move = { onGround: true, stepped: false };
@@ -94,6 +109,17 @@ export class Player {
   droppedWeapon: WeaponId | null = null;
   stride = 0;
   footLeft = true;
+  /** Seconds left in the current slide, until the next one, and of held crouch. */
+  slide = 0;
+  slideCool = 0;
+  crouchHeld = 0;
+  /** Seconds left on the two timed power-ups. */
+  speedy = 0;
+  double = 0;
+  /** The primary to hand back once a borrowed gun runs dry. */
+  stash: WeaponId | null = null;
+  /** True only on the tick a pad throws this player. Presentation reads it. */
+  launched = false;
 
   spawn(x: number, y: number, z: number, brushes: readonly Brush[]): void {
     this.pos.x = x;
@@ -132,19 +158,21 @@ export class Player {
     this.deathTime = 0;
     this.stride = 0;
     this.footLeft = true;
+    this.slide = this.slideCool = this.crouchHeld = this.speedy = this.double = 0;
+    this.launched = false;
     depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
   }
 
-  contain(brushes: readonly Brush[]): void {
-    clampToArena(this.pos, PLAYER_RADIUS);
+  contain({ brushes, half }: World): void {
+    clampToArena(this.pos, PLAYER_RADIUS, half);
     depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
-    clampToArena(this.pos, PLAYER_RADIUS);
-    if (offPlayableMap(this.pos) || this.pos.y < -2) {
+    clampToArena(this.pos, PLAYER_RADIUS, half);
+    if (offPlayableMap(this.pos, half) || this.pos.y < -2) {
       this.pos.y = 0;
       this.vel.y = 0;
       depenetrate(this.pos, this.height, PLAYER_RADIUS, brushes);
-      clampToArena(this.pos, PLAYER_RADIUS);
+      clampToArena(this.pos, PLAYER_RADIUS, half);
     }
     this.onGround = probeGround(this.pos, this.height, PLAYER_RADIUS, brushes);
     if (this.onGround && this.vel.y < 0) this.vel.y = 0;
@@ -169,23 +197,27 @@ export class Player {
     walking: boolean,
     wantCrouch: boolean,
     jump: boolean,
-    brushes: readonly Brush[],
+    world: World,
     forward: Vec3,
     right: Vec3,
     instant = false,
     speedScale = 1,
   ): boolean {
+    const { brushes } = world;
     this.prevPos.x = this.pos.x;
     this.prevPos.y = this.pos.y;
     this.prevPos.z = this.pos.z;
+    this.launched = false;
 
     if (!this.alive) return false;
 
+    const top = this.def.maxSpeed * (this.speedy > 0 ? SPEED_BOOST : 1);
+    this.stepSlide(dt, wantCrouch, walking, top);
     this.crouching = wantCrouch || (this.height < STAND_HEIGHT && !fits(this.pos, STAND_HEIGHT, PLAYER_RADIUS, brushes));
     const targetH = this.crouching ? CROUCH_HEIGHT : STAND_HEIGHT;
     this.height = damp(this.height, targetH, 18, dt);
     if (Math.abs(this.height - targetH) < 0.05) this.height = targetH;
-    this.eyeTarget = this.crouching ? CROUCH_EYE : STAND_EYE;
+    this.eyeTarget = this.slide > 0 ? SLIDE_EYE : this.crouching ? CROUCH_EYE : STAND_EYE;
     this.eye = damp(this.eye, this.eyeTarget, 16, dt);
 
     yawForward(this.yaw, forward);
@@ -202,22 +234,30 @@ export class Player {
       wz = 0;
     }
 
-    const wishspeed = wishSpeedFor(this.def.maxSpeed, walking, this.crouching) * Math.max(0, Math.min(1, speedScale));
-    if (instant && this.onGround) {
+    const wishspeed = wishSpeedFor(top, walking, this.crouching) * Math.max(0, Math.min(1, speedScale))
+      * (1 - this.ads * (1 - ADS_FACTOR));
+    if (this.slide > 0 && this.onGround) {
+      // Glide on almost no friction. Steering works as it does in the air.
+      const keep = 1 - SLIDE_FRICTION * dt;
+      this.vel.x *= keep;
+      this.vel.z *= keep;
+      this.steer(wx, wz, top, dt, SLIDE_CAP);
+    } else if (instant && this.onGround && this.speed <= top) {
       this.vel.x = wx * wishspeed;
       this.vel.z = wz * wishspeed;
     } else if (this.onGround) groundMove(this.vel, wx, wz, wishspeed, dt);
-    else airMove(this.vel, wx, wz, wishspeed, dt);
+    else this.steer(wx, wz, wishspeed, dt, HOP_CAP);
 
     const grounded = this.onGround;
     let jumped = false;
-    if (jump && this.onGround && !this.crouching) {
+    if (jump && this.onGround && (!this.crouching || this.slide > 0)) {
       this.vel.y = JUMP_VELOCITY;
       this.onGround = false;
+      this.slide = 0;
       jumped = true;
     }
 
-    if (!this.onGround) this.vel.y -= GRAVITY * dt;
+    if (!this.onGround) this.vel.y -= GRAVITY * world.gravity * dt;
 
     const result = moveActor(
       this.pos,
@@ -230,8 +270,9 @@ export class Player {
       this.move,
     );
     this.onGround = result.onGround;
-    clampToArena(this.pos, PLAYER_RADIUS);
-    if (offPlayableMap(this.pos)) this.contain(brushes);
+    clampToArena(this.pos, PLAYER_RADIUS, world.half);
+    if (offPlayableMap(this.pos, world.half)) this.contain(world);
+    if (this.onGround) this.board(world);
     // Physics reaches the tread immediately, while the view climbs over ~90 ms.
     if (grounded && result.onGround) this.stepOffset += this.prevPos.y - this.pos.y;
     this.stepOffset = damp(Math.max(-18, Math.min(18, this.stepOffset)), 0, 23, dt);
@@ -239,6 +280,50 @@ export class Player {
     const dist = hypot2(this.pos.x - this.prevPos.x, this.pos.z - this.prevPos.z);
     this.stepDistance += dist;
     return jumped;
+  }
+
+  private stepSlide(dt: number, wantCrouch: boolean, walking: boolean, top: number): void {
+    this.crouchHeld = wantCrouch ? Math.min(1, this.crouchHeld + dt) : 0;
+    this.slideCool = Math.max(0, this.slideCool - dt);
+    const speed = this.speed;
+    if (this.slide > 0) {
+      this.slide = wantCrouch && speed > top * SLIDE_END ? Math.max(0, this.slide - dt) : 0;
+      return;
+    }
+    if (!wantCrouch || walking || !this.onGround || this.slideCool || speed < top * SLIDE_START) return;
+    // Holding crouch the whole time keeps your momentum. Timing it adds to it.
+    const fresh = this.crouchHeld <= SLIDE_FRESH;
+    const target = fresh ? Math.max(speed, Math.min(top * SLIDE_CAP, speed * SLIDE_BOOST)) : speed;
+    this.vel.x *= target / speed;
+    this.vel.z *= target / speed;
+    this.slide = SLIDE_TIME;
+    this.slideCool = SLIDE_COOLDOWN;
+  }
+
+  /** Air control never adds speed beyond the cap, but never takes away speed
+   * that a pad or an expired power-up already gave. */
+  private steer(wx: number, wz: number, wishspeed: number, dt: number, cap: number): void {
+    const before = this.speed;
+    airMove(this.vel, wx, wz, wishspeed, dt);
+    const limit = Math.max(before, wishspeed * cap), after = this.speed;
+    if (after <= limit) return;
+    this.vel.x *= limit / after;
+    this.vel.z *= limit / after;
+  }
+
+  private board({ pads }: World): void {
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i]!;
+      const dx = this.pos.x - pad.x, dz = this.pos.z - pad.z;
+      if (dx * dx + dz * dz > pad.r * pad.r || Math.abs(this.pos.y - pad.y) > PAD_REACH) continue;
+      this.vel.x = (pad.tx - this.pos.x) / pad.time;
+      this.vel.y = pad.vy;
+      this.vel.z = (pad.tz - this.pos.z) / pad.time;
+      this.onGround = false;
+      this.slide = 0;
+      this.launched = true;
+      return;
+    }
   }
 
   tickWeapons(dt: number, now: number): void {
@@ -267,6 +352,9 @@ export class Player {
     }
     if (this.switchTimer > 0) this.switchTimer -= dt;
     if (this.spawnProtect > 0) this.spawnProtect -= dt;
+    this.speedy = Math.max(0, this.speedy - dt);
+    this.double = Math.max(0, this.double - dt);
+    if (this.stash) this.returnBorrowed();
     if (this.damageGrace > 0) this.damageGrace = Math.max(0, this.damageGrace - dt);
 
     const rec = this.def.recoilRecovery;
@@ -308,6 +396,38 @@ export class Player {
     this.weapon = id;
   }
 
+  /** A crate gun takes the primary slot with a handful of rounds and no reserve. */
+  borrow(id: WeaponId, rounds: number): void {
+    if (this.primary !== id) this.stash ??= this.primary;
+    this.giveWeapon(id);
+    this.state.mag = rounds;
+    this.state.reserve = 0;
+    this.switchTimer = 0.2;
+  }
+
+  private returnBorrowed(): void {
+    const id = this.primary;
+    if (!id || !this.stash) return;
+    const gun = this.weapons[id];
+    if (gun.mag > 0 || gun.cooldown > 0) return;
+    const held = this.weapon === id;
+    this.owned[id] = false;
+    this.primary = this.stash;
+    this.stash = null;
+    if (!held) return;
+    this.weapon = this.primary;
+    this.switchTimer = 0.2;
+    this.state.sprayIndex = 0;
+  }
+
+  /** Gun Game: exactly one gun and the blade. */
+  carryOnly(id: WeaponId): void {
+    for (const other of WEAPON_IDS) this.owned[other] = other === 'knife';
+    this.primary = this.stash = null;
+    this.giveWeapon(id);
+    this.switchTimer = 0.2;
+  }
+
   /** A free wave reward must never pull a gun the player bought out of their hands. */
   rewardWeapon(id: WeaponId): void {
     if (this.owned[id]) return;
@@ -323,7 +443,7 @@ export class Player {
 
   applyLoadout(primary: WeaponId, secondary: WeaponId, accent = this.accent): void {
     for (const id of WEAPON_IDS) this.owned[id] = id === 'knife';
-    this.primary = null;
+    this.primary = this.stash = null;
     this.secondary = 'pistol';
     this.helmet = true;
     this.armor = 0;

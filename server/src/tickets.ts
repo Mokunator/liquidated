@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Identity } from './sim.ts';
+import type { Player } from './rooms.ts';
 
 /** The primary signs an admission, not a bearer session for every region.
  * No token in the URL, and no primary round trip in the simulation loop. */
@@ -11,16 +11,16 @@ export class Tickets {
     this.key = key ? Buffer.from(key) : randomBytes(32);
   }
 
-  issue(identity: Identity, region: string, owner = ''): string {
-    const { wallet, callsign, visor, armor, headgear } = identity;
+  issue(identity: Player, region: string, owner = ''): string {
+    const { wallet, callsign, outfit, level, rating } = identity;
     const payload = Buffer.from(JSON.stringify({
-      identity: { wallet, callsign, visor, armor, headgear },
+      identity: { wallet, callsign, outfit, level, rating },
       region, owner, expires: Date.now() + 30_000, id: randomBytes(16).toString('hex'),
     })).toString('base64url');
     return `${payload}.${createHmac('sha256', this.key).update(payload).digest('base64url')}`;
   }
 
-  redeem(ticket: string, region: string, owner = ''): Identity | null {
+  redeem(ticket: string, region: string, owner = ''): Player | null {
     const [payload, mac, extra] = ticket.split('.');
     if (!payload || !mac || extra !== undefined) return null;
     const expected = createHmac('sha256', this.key).update(payload).digest();

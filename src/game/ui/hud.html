@@ -2,7 +2,6 @@
   <div id="combat-hud">
     <div id="countdown" class="hidden" aria-live="polite"></div>
     <div id="debug"></div>
-    <div id="killfeed"></div>
     <div id="chevron-layer"></div>
     <div id="crosshair">
       <span class="ch ch-t"></span><span class="ch ch-b"></span>
@@ -13,9 +12,13 @@
     <div id="hurt"></div>
     <div id="hit-dir"><i></i></div>
     <div id="reload-hint" class="hidden"><i id="reload-bar"></i></div>
+    <div id="scope" class="hidden"></div>
+    <div id="killfeed"></div>
     <div id="kill-banner" class="hidden">
+      <div id="kill-multi"></div>
       <div id="kill-name"></div>
       <div class="kill-info"><span id="kill-head">Headshot</span><span id="kill-stack"></span><span id="kill-tag"></span></div>
+      <div id="kill-medals"></div>
     </div>
     <div id="hp-layer"></div>
     <div id="bottom-left" class="readout">
@@ -28,13 +31,14 @@
       <span id="weapon-name"></span><span id="firemode"></span>
       <div id="ammo"><b id="ammo-mag">12</b><span>/ <span id="ammo-res">24</span></span></div>
     </div>
+
     <div id="top-center">
       <div id="scoreline">
         <span id="alive-line">Wave 1</span>
         <span id="round-timer">0:00</span>
         <span class="hostiles"><svg class="icon"><use href="#i-target"/></svg><span id="score-bot"></span><span class="hostile-label">Hostiles</span></span>
       </div>
-      <div class="match-points">Score <b id="score-you">0</b><span id="level-hud"></span><span id="risk-hud" class="hidden">Hardcore</span></div>
+      <div class="match-points">Score <b id="score-you">0</b><span id="risk-hud" class="hidden">Hardcore</span></div>
       <div class="match-points practice-label"><b>Practice</b> Local vs bots · Unscored</div>
       <div id="round-banner" class="hidden">
         <span id="wave-earned"></span>
@@ -44,8 +48,6 @@
     <button id="buy-btn" aria-label="Quick-buy armory">
       <kbd>B</kbd><svg class="icon"><use href="#i-gun"/></svg><span class="desktop-only">Armory</span><b id="cash-val">600 CR</b>
     </button>
-    <button id="pause-btn" class="hidden" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
-    <div id="scope" class="hidden"></div>
     <div id="scoreboard" class="glass hidden">
       <h2>Run stats</h2>
       <table>
@@ -53,36 +55,75 @@
         <tbody id="sb-body"></tbody>
       </table>
     </div>
-    <div id="tdm-hud">
-      <div id="tdm-scores">
-        <span class="tdm-team emerald"><span class="tdm-you">You</span> Gold <b id="tdm-emerald">0</b></span>
-        <span id="tdm-clock" role="timer">5:00</span>
-        <span class="tdm-team crimson"><b id="tdm-crimson">0</b> Crimson <span class="tdm-you">You</span></span>
+
+    <div id="match">
+      <div id="score-strip">
+        <div class="side mine"><span class="side-name" id="mine-name">Allies</span><b id="mine-score">0</b></div>
+        <span id="match-clock" role="timer">5:00</span>
+        <div class="side theirs"><b id="theirs-score">0</b><span class="side-name" id="theirs-name">Enemies</span></div>
       </div>
-      <div id="tdm-network"></div>
-      <button id="tdm-toggle" class="hidden" type="button" aria-controls="tdm-board" aria-expanded="false">Scores</button>
-      <div id="tdm-alerts">
-        <span id="tdm-phase" role="status"></span>
-        <span id="tdm-life" role="timer"></span>
+      <div id="match-sub"><span id="match-goal"></span><span id="match-ping"></span></div>
+      <button id="board-toggle" class="hidden" type="button" aria-controls="board" aria-expanded="false">Scores</button>
+      <div id="match-alert" role="status"></div>
+      <div id="streak-call"></div>
+      <div id="invite-card" class="hidden">
+        <span>Waiting for another player. Code</span><b id="invite-code"></b>
+        <button id="invite-copy" type="button"><kbd class="desktop-only">I</kbd><span id="invite-label">Copy invite link</span></button>
       </div>
-      <section id="tdm-board" class="glass hidden" aria-labelledby="tdm-title">
+      <div id="boosts"></div>
+      <div id="protect" class="hidden"></div>
+
+      <div id="death" class="hidden">
+        <div id="killer">
+          <div id="killer-view"></div>
+          <div class="killer-text">
+            <small id="killer-how">Eliminated by</small>
+            <b id="killer-name"></b>
+            <span id="killer-meta"></span>
+            <span id="killer-gun"><img id="killer-gun-img" alt=""><span id="killer-gun-name"></span></span>
+            <span class="killer-hp"><i id="killer-hp"></i></span>
+          </div>
+          <div id="respawn"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle id="respawn-arc" cx="22" cy="22" r="19" pathLength="1"/></svg><b id="respawn-time"></b></div>
+        </div>
+        <div class="loadout" data-loadout></div>
+      </div>
+
+      <section id="board" class="glass hidden" aria-labelledby="board-title">
         <header>
-          <h2 id="tdm-title" role="status">Team Deathmatch</h2>
-          <span id="tdm-detail"></span>
+          <div><h2 id="board-title" role="status"></h2><span id="board-detail"></span></div>
+          <span id="board-next"></span>
         </header>
-        <table>
-          <thead><tr><th>Player</th><th>Team</th><th>K</th><th>D</th><th>HS</th><th>Status</th></tr></thead>
-          <tbody id="tdm-body"></tbody>
-        </table>
+        <div class="board-body">
+          <table>
+            <thead><tr><th>Player</th><th id="board-score-key">Score</th><th>K</th><th>D</th><th>HS</th></tr></thead>
+            <tbody id="board-rows"></tbody>
+          </table>
+          <div id="reward" class="hidden">
+            <div class="reward-total">+<b id="reward-xp">0</b> XP</div>
+            <ul id="reward-parts"></ul>
+            <div class="reward-level"><b id="reward-level"></b><span class="progress-track"><i id="reward-bar"></i></span><b id="reward-next"></b></div>
+            <div id="reward-extra"></div>
+          </div>
+        </div>
       </section>
+
+      <div id="match-chat" class="chat">
+        <div class="chat-lines"></div>
+        <form class="chat-form hidden"><span class="chat-to"></span><input type="text" maxlength="120" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" aria-label="Chat message"></form>
+      </div>
+      <button id="chat-btn" class="touch-only" type="button" aria-label="Chat"><svg class="icon"><use href="#i-chat"/></svg></button>
     </div>
+    <button id="pause-btn" class="hidden" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
   </div>
+
   <div id="pause-menu" class="overlay hidden">
     <div class="glass modal">
       <div class="kicker"><i class="bars"></i><span id="pause-mode">The Gauntlet</span></div>
       <h2 id="pause-title">Paused</h2>
-      <p id="tdm-pause-note" class="note">The match continues while this menu is open.</p>
+      <p id="pause-note" class="note">The match goes on while this menu is open.</p>
       <button id="pause-resume" class="cta"><span id="pause-action">Resume</span><svg class="icon"><use href="#i-chevrons"/></svg></button>
+      <div id="pause-loadout" class="loadout" data-loadout></div>
+      <button id="pause-invite" class="outline" type="button"><span><svg class="icon"><use href="#i-link"/></svg>Copy invite link</span><b id="pause-code"></b></button>
       <button id="pause-exit" class="outline">Exit to lobby</button>
     </div>
   </div>
@@ -97,14 +138,14 @@
     </div>
   </div>
   <div id="buy-menu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Quick-buy armory">
-    <div class="glass shop">
+    <div class="glass quick-buy">
       <header>
         <h2>Armory</h2>
-        <span id="shop-credits"></span>
-        <button class="square" aria-label="Close armory" id="shop-close"><svg class="icon"><use href="#i-x"/></svg></button>
+        <span id="buy-credits"></span>
+        <button class="square" aria-label="Close armory" id="buy-close"><svg class="icon"><use href="#i-x"/></svg></button>
       </header>
-      <div id="shop-grid"></div>
-      <div class="shop-note"><span id="shop-status" role="status"></span><span class="desktop-only"><kbd>1–9</kbd> Buy / equip &nbsp; <kbd>B</kbd> Close</span></div>
+      <div id="buy-grid"></div>
+      <div class="buy-note"><span id="buy-status" role="status"></span><span class="desktop-only"><kbd>1–9</kbd> Buy / equip &nbsp; <kbd>B</kbd> Close</span></div>
     </div>
   </div>
 </div>

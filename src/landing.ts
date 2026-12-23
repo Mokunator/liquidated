@@ -1,5 +1,9 @@
+import { ARENAS } from './game/maps/arenas.ts';
+import { MODES } from './game/modes.ts';
 import type { Account } from './game/persistence/account.ts';
+import type { JoinTarget, RoomInfo } from './net/protocol.ts';
 import {
+  apiBase,
   connectPhantom,
   loginGuestSession,
   readStoredSession,
@@ -19,15 +23,50 @@ async function createGuestProfile(account: Account): Promise<void> {
   throw new Error('Could not reserve a guest callsign. Try again.');
 }
 
+async function get<T>(path: string, signal: AbortSignal): Promise<T | null> {
+  try {
+    const res = await fetch(`${apiBase()}${path}`, { signal });
+    return res.ok ? await res.json() as T : null;
+  } catch { return null; }
+}
+
 export function bindLanding(
-  enter: () => Promise<void>, signal: AbortSignal, account: Account,
-  actions: { arm(): void; cancel(): void; join(): void },
+  enter: () => Promise<void>, signal: AbortSignal, account: Account, code: string,
+  actions: { arm(): void; cancel(): void; join(target: JoinTarget): void },
 ): void {
   const join = document.querySelector<HTMLButtonElement>('#land-join')!;
   const lobby = document.querySelector<HTMLButtonElement>('#land-play')!;
   const status = document.getElementById('land-status')!;
   const connect = document.querySelector<HTMLButtonElement>('#connect-wallet')!;
+  const label = join.querySelector('span')!;
+  let target: JoinTarget = { quick: 'any' };
   connect.classList.toggle('hidden', !!readStoredSession());
+
+  if (code) void preview();
+  else void get<{ players: number }>('/health', signal).then(data => {
+    if (data?.players) document.getElementById('land-online')!.textContent = `${data.players} online now`;
+  });
+
+  /** Say what the link leads to before asking anybody to click it. */
+  async function preview(): Promise<void> {
+    target = { code };
+    label.textContent = 'Join match';
+    const data = await get<{ room: RoomInfo }>(`/room?code=${encodeURIComponent(code)}`, signal);
+    if (signal.aborted) return;
+    if (!data) {
+      target = { quick: 'any' };
+      label.textContent = 'Play';
+      status.textContent = 'That match has ended. Hit Play for another one.';
+      return;
+    }
+    const { room } = data;
+    document.querySelector<HTMLImageElement>('#land-invite-map')!.src = `/previews/${room.map}.jpg`;
+    document.getElementById('land-invite-name')!.textContent = room.name;
+    document.getElementById('land-invite-mode')!.textContent = `${MODES[room.mode].name} · ${ARENAS[room.map]}`;
+    document.getElementById('land-invite-seats')!.textContent = `${room.humans} of ${room.seats} players in`;
+    document.getElementById('land-invite')!.classList.remove('hidden');
+    document.getElementById('land-copy')!.textContent = 'You’ve been invited to a match.';
+  }
 
   async function play(mode: 'join' | 'lobby' | 'wallet'): Promise<void> {
     const quick = mode === 'join';
@@ -53,17 +92,16 @@ export function bindLanding(
       if (signal.aborted) return;
       status.textContent = err instanceof Error && !(err instanceof TypeError)
         ? err.message : 'Could not reach the game server. Try again.';
-      if (quick) join.querySelector('span')!.textContent = 'Retry Join';
+      if (quick) label.textContent = 'Try again';
       connect.classList.toggle('hidden', !!readStoredSession());
       join.disabled = lobby.disabled = connect.disabled = false;
       return;
     }
 
     history.pushState(null, '', '/play');
-    document.title = 'LIQUIDATED · Team Deathmatch';
     document.body.classList.remove('landing');
     await enter();
-    if (quick && !signal.aborted) actions.join();
+    if (quick && !signal.aborted) actions.join(target);
   }
 
   window.addEventListener('popstate', () => location.reload(), { signal });

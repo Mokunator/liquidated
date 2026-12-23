@@ -129,6 +129,10 @@ export function resetWeaponState(id: WeaponId, state: WeaponState): void {
   state.refilled = false;
 }
 
+// Running, sliding and jumping are how you win a fight here, so they cost far
+// less accuracy than in a tactical shooter, and sights remove most of the rest.
+const MOVING = 0.55, AIRBORNE = 0.5, SIGHTED = 0.2;
+
 export function weaponSpread(
   defn: WeaponDef,
   speed: number,
@@ -136,14 +140,14 @@ export function weaponSpread(
   onGround: boolean,
   crouching: boolean,
   sprayIndex: number,
+  ads = 0,
 ): number {
   if (defn.id === 'knife') return 0;
-  let spread = crouching && onGround ? defn.crouchSpread : defn.baseSpread;
   const move = Math.min(1, speed / Math.max(1, maxSpeed));
-  spread += defn.moveSpread * move * move;
-  if (!onGround) spread += defn.airSpread;
-  spread += Math.min(0.03, sprayIndex * 0.0016);
-  return spread;
+  let unsteady = defn.moveSpread * MOVING * move * move;
+  if (!onGround) unsteady += defn.airSpread * AIRBORNE;
+  const still = (crouching && onGround ? defn.crouchSpread : defn.baseSpread) + Math.min(0.03, sprayIndex * 0.0016);
+  return still * (1 - ads * 0.55) + unsteady * (1 - ads * (1 - SIGHTED));
 }
 
 export function hitMultiplier(group: 'head' | 'chest' | 'limb', helmet = false): number {

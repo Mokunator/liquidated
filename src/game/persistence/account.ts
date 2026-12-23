@@ -1,11 +1,17 @@
-import { DEFAULT_COSMETICS, VISOR_COLORS, type Cosmetics, type PlayerProfile } from '../../net/protocol.ts';
-import { apiBase, clearStoredSession, fetchSessionProfile, readStoredSession, writeStoredSession } from '../../net/wallet.ts';
-import { PRIMARY_IDS, SECONDARY_IDS, WEAPON_IDS, type WeaponId } from '../types.ts';
-import { applyXp } from './progression.ts';
+import type { PlayerProfile } from '../../net/protocol.ts';
+import {
+  apiBase, clearStoredSession, connectPhantom, fetchSessionProfile, readStoredSession, verifyLogin, writeStoredSession,
+} from '../../net/wallet.ts';
+import { cleanOutfit, defaultOutfit, isFree, type Outfit } from '../cosmetics/catalog.ts';
+import { FREE_PRIMARIES } from '../modes.ts';
+import { SECONDARY_IDS, type WeaponId } from '../types.ts';
 
-export interface BoardEntry {
+export const BOARDS = ['weekly', 'ranked', 'gauntlet'] as const;
+export type BoardId = typeof BOARDS[number];
+export interface BoardRow {
   callsign: string;
-  score: number;
+  value: number;
+  detail?: string;
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -19,34 +25,33 @@ function save(key: string, data: unknown): void {
 }
 
 /** HTTP and storage live outside the simulation. Only one POST is in flight
- * at a time so a slower cosmetic save cannot undo a later selection. */
+ * at a time so a slower save cannot undo a later choice. What this keeps is a
+ * copy: levels, items and ratings are only ever decided by the server. */
 export class Account {
   private token = '';
   private writes: Promise<unknown> = Promise.resolve();
+  private saving = 0;
   private readonly signal: AbortSignal;
   profile: PlayerProfile | null = null;
   wallet = '';
   primary: WeaponId = 'rifle';
   secondary: WeaponId = 'pistol';
-  showcase: WeaponId = 'rifle';
-  cosmetics = { ...DEFAULT_COSMETICS };
-  offline = false;
+  outfit: Outfit = defaultOutfit();
+  /** Best Gauntlet run on this device. */
   best = 0;
-  rows: BoardEntry[] = [];
+  readonly boards: Record<BoardId, BoardRow[] | null> = { weekly: null, ranked: null, gauntlet: null };
 
   constructor(signal: AbortSignal) {
     this.signal = signal;
-    const saved = read<{ primary?: WeaponId; secondary?: WeaponId; showcase?: WeaponId; cosmetics?: Cosmetics }>('liquidated.loadout', {});
-    if (saved.primary && PRIMARY_IDS.includes(saved.primary)) this.primary = saved.primary;
+    const saved = read<{ primary?: WeaponId; secondary?: WeaponId; outfit?: unknown }>('liquidated.loadout', {});
+    if (saved.primary && FREE_PRIMARIES.includes(saved.primary)) this.primary = saved.primary;
     if (saved.secondary && SECONDARY_IDS.includes(saved.secondary)) this.secondary = saved.secondary;
-    this.showcase = saved.showcase && WEAPON_IDS.includes(saved.showcase) ? saved.showcase : this.primary;
-    const c = saved.cosmetics;
-    if (c && Object.hasOwn(VISOR_COLORS, c.visor) && ['obsidian', 'carbon', 'desert', 'arctic'].includes(c.armor)
-        && ['helmet', 'hood', 'cyber'].includes(c.headgear)) this.cosmetics = c;
+    if (saved.outfit) this.outfit = cleanOutfit(saved.outfit);
   }
 
-  get accent(): number { return VISOR_COLORS[this.cosmetics.visor]; }
   get sessionToken(): string { return this.token; }
+  get guest(): boolean { return this.wallet.startsWith('guest_'); }
+  owns(id: string): boolean { return isFree(id) || !!this.profile?.items.includes(id); }
 
   async restore(redirect = true): Promise<boolean> {
     const session = readStoredSession();
@@ -69,19 +74,28 @@ export class Account {
     const token = this.token;
     if (!token || this.signal.aborted) return;
     const result = await fetchSessionProfile(token, this.signal).catch(() => null);
-    if (!result?.profile || this.signal.aborted || token !== this.token) return;
-    const best = this.best;
-    this.apply(result.profile as PlayerProfile);
-    this.best = Math.max(best, this.best);
+    if (result?.profile && !this.signal.aborted && token === this.token) this.apply(result.profile as PlayerProfile);
   }
 
   private apply(profile: PlayerProfile): void {
-    profile.stats.level ??= 1;
-    profile.stats.xp ??= 0;
-    applyXp(profile.stats, 0);
     this.profile = profile;
-    this.best = read(`liquidated.best.${this.wallet}`, 0);
-    this.cosmetics = { visor: profile.visor, armor: profile.armor, headgear: profile.headgear };
+    this.best = Math.max(this.best, read(`liquidated.best.${this.wallet}`, 0));
+    // A look still on its way to the server is newer than the copy coming back.
+    if (!this.saving) this.outfit = cleanOutfit(profile.outfit);
+    this.saveLoadout();
+  }
+
+  /** Prove a wallet, bringing along everything earned as a guest. */
+  async link(): Promise<{ merged: boolean }> {
+    const guest = this.guest ? this.token : undefined;
+    const signed = await connectPhantom();
+    const { token, profile, merged } = await verifyLogin(signed.wallet, signed.nonce, signed.signature, guest);
+    this.token = token;
+    this.wallet = signed.wallet;
+    writeStoredSession(token, signed.wallet);
+    if (profile) this.apply(profile as PlayerProfile);
+    else this.profile = null;
+    return { merged };
   }
 
   async available(callsign: string): Promise<boolean> {
@@ -104,64 +118,48 @@ export class Account {
     return request;
   }
 
+  /** Also how a callsign is changed later. */
   async create(callsign: string): Promise<void> {
-    const { profile } = await this.post<{ profile: PlayerProfile }>('profile', { callsign, ...this.cosmetics });
+    const { profile } = await this.post<{ profile: PlayerProfile }>('profile', { callsign, outfit: this.outfit });
     this.apply(profile);
-    this.saveLoadout();
   }
 
   saveLoadout(): void {
-    const { primary, secondary, showcase, cosmetics } = this;
-    save('liquidated.loadout', { primary, secondary, showcase, cosmetics });
+    const { primary, secondary, outfit } = this;
+    save('liquidated.loadout', { primary, secondary, outfit });
   }
 
-  async saveAppearance(): Promise<void> {
+  /** Wear it now, then tell the server. The server refuses anything not owned. */
+  async wear(outfit: Outfit): Promise<void> {
+    this.outfit = cleanOutfit(outfit, id => this.owns(id));
     this.saveLoadout();
     if (!this.profile) return;
-    Object.assign(this.profile, this.cosmetics);
-    await this.post('profile', { callsign: this.profile.callsign, ...this.cosmetics });
+    this.saving++;
+    try { await this.post('outfit', { outfit: this.outfit }); }
+    finally { this.saving--; }
   }
 
-  async refreshBoard(): Promise<void> {
+  /** Ends at the one switched-off payment step on the server, for now. */
+  async buy(what: { item: string } | { bundle: string }): Promise<void> {
+    const { profile } = await this.post<{ profile: PlayerProfile }>('shop/buy', what);
+    this.apply(profile);
+  }
+
+  async board(id: BoardId): Promise<BoardRow[] | null> {
     try {
-      const res = await fetch(`${apiBase()}/leaderboard`, { signal: this.signal });
-      if (!res.ok) throw new Error('Ledger unavailable');
-      this.rows = (await res.json()).rows.slice(0, 10);
-      const personal = this.rows.find(row => row.callsign === this.profile?.callsign);
-      if (personal) this.best = Math.max(this.best, personal.score);
-      this.offline = false;
-    } catch {
-      this.offline = true;
-      this.rows = read<BoardEntry[]>('liquidated.board', []);
-    }
+      const res = await fetch(`${apiBase()}/leaderboard?board=${id}`, { signal: this.signal });
+      if (!res.ok) throw new Error('Board unavailable');
+      this.boards[id] = (await res.json()).rows;
+    } catch { /* Keep showing whatever was there. */ }
+    return this.boards[id];
   }
 
-  async bank(score: number, final: boolean, kills: number, headshots: number): Promise<void> {
-    if (!this.profile) return;
-    const { stats, callsign } = this.profile;
-    stats.liquidations += kills;
-    stats.headshots += headshots;
-    if (final) stats.deaths++;
-    stats.matches++;
+  /** The Gauntlet runs on this machine, so a run earns a place on its own board and nothing else. */
+  async submitRun(score: number): Promise<void> {
+    if (!this.profile || score <= 0) return;
     this.best = Math.max(score, this.best);
     save(`liquidated.best.${this.wallet}`, this.best);
-    const local = read<BoardEntry[]>('liquidated.board', []);
-    const previous = local.find(row => row.callsign === callsign);
-    if (previous) previous.score = Math.max(previous.score, score);
-    else if (score) local.push({ callsign, score });
-    local.sort((a, b) => b.score - a.score);
-    save('liquidated.board', local.slice(0, 10));
-    save('liquidated.xp', { level: stats.level, xp: stats.xp });
-    try {
-      const data = await this.post<{ rows: BoardEntry[] }>('leaderboard', {
-        score, win: false, final, retired: !final, liquidations: kills, headshots,
-        level: stats.level, xp: stats.xp,
-      });
-      this.rows = data.rows.slice(0, 10);
-      this.offline = false;
-    } catch {
-      this.rows = local.slice(0, 10);
-      this.offline = true;
-    }
+    try { this.boards.gauntlet = (await this.post<{ rows: BoardRow[] }>('leaderboard', { score })).rows; }
+    catch { /* The next run tries again. */ }
   }
 }

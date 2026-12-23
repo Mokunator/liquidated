@@ -1,0 +1,35 @@
+# Everything on one small server with its own disk.
+#   1. Point the domain's A records, with and without www, at the server and
+#      install Docker on it.
+#   2. In this folder: DOMAIN=playliqd.fun docker compose up -d --build
+#   3. To update: git pull, then run the same command again.
+name: liquidated
+services:
+  game:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      # 200 fake players took half of one M4 Pro core. Cloud cores are slower.
+      MAX_PLAYERS: ${MAX_PLAYERS:-150}
+    volumes:
+      - accounts:/data
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [game]
+    environment:
+      DOMAIN: ${DOMAIN:-playliqd.fun}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+volumes:
+  accounts:
+  certificates:

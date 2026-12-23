@@ -4,28 +4,42 @@ import {
 } from './binary.ts';
 import {
   emptyEvent, PROTOCOL_VERSION, RECONNECT_MS,
-  type CombatEvent, type InputMsg, type LobbyPlayer, type ServerMsg, type SnapshotMsg,
+  type ChatChannel, type ChatLine, type ClientMsg, type CombatEvent, type InputMsg, type JoinTarget, type LobbyPlayer,
+  type MatchReward, type RoomInfo, type ServerMsg, type SnapshotMsg,
 } from './protocol.ts';
 import { SnapshotBuffer } from './snapshots.ts';
-import { apiBase } from './wallet.ts';
+import { apiBase, wsUrl } from './wallet.ts';
 import type { WeaponId } from '../game/types.ts';
 
 export interface Connection {
-  url: string;
-  region: string;
   token: string;
+  target: JoinTarget;
   primary: WeaponId;
   secondary: WeaponId;
 }
 
 export interface ArenaListener {
-  status(message: string, waiting: boolean): void;
-  joined(slot: number, resumed: boolean): void;
+  status(message: string): void;
+  joined(slot: number, resumed: boolean, room: RoomInfo): void;
   roster(players: LobbyPlayer[]): void;
   snapshot(frame: SnapshotMsg): void;
   event(event: CombatEvent): void;
+  chat(line: ChatLine): void;
+  reward(reward: MatchReward): void;
+  notice(message: string): void;
   failed(message: string): void;
 }
+
+/** One use only, for one connection. */
+export async function requestTicket(token: string, region: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(`${apiBase()}/arena/ticket`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, region }), signal,
+  });
+  if (res.status === 401) throw new Expired('Session expired. Sign in again.');
+  if (!res.ok) throw new Error('Ticket unavailable');
+  return (await res.json()).ticket;
+}
+class Expired extends Error {}
 
 /** A client owns exactly one connection. An explicit leave cancels ticket
  * requests, backoff and heartbeat before a later join can create a new one. */
@@ -42,7 +56,8 @@ export class NetClient {
   private retryUntil = 0;
   private lastUpdate = 0;
   private lastEvent = 0;
-  private seated = false;
+  /** The room we hold a seat in. Reconnecting always goes back to it. */
+  private code = '';
   private ready = false;
 
   constructor(listener: ArenaListener) { this.listener = listener; }
@@ -50,8 +65,20 @@ export class NetClient {
   connect(connection: Connection): void {
     this.leave();
     this.connection = connection;
-    this.listener.status('Joining Team Deathmatch…', false);
+    this.listener.status('Finding you a match…');
     this.open();
+  }
+
+  /** Counts from the next spawn. A reconnect asks for the same guns. */
+  loadout(primary: WeaponId, secondary: WeaponId): void {
+    if (this.connection) Object.assign(this.connection, { primary, secondary });
+    this.control({ type: 'loadout', primary, secondary });
+  }
+
+  chat(channel: ChatChannel, text: string): void { this.control({ type: 'chat', channel, text }); }
+
+  private control(msg: ClientMsg): void {
+    if (this.ready && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(msg));
   }
 
   private open(): void {
@@ -60,7 +87,7 @@ export class NetClient {
     this.frames.reset();
     this.lastUpdate = performance.now();
     let ws: WebSocket;
-    try { ws = this.socket = new WebSocket(connection.url); }
+    try { ws = this.socket = new WebSocket(`${wsUrl()}/arena`); }
     catch { this.fail('Invalid match server address.'); return; }
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => this.ping();
@@ -75,7 +102,7 @@ export class NetClient {
       this.lastUpdate = now;
       try {
         if (typeof message.data === 'string') {
-          this.control(JSON.parse(message.data) as ServerMsg, ws, connection);
+          this.receive(JSON.parse(message.data) as ServerMsg, ws, connection);
           return;
         }
         const data = new DataView(message.data as ArrayBuffer);
@@ -105,25 +132,23 @@ export class NetClient {
     if (ws?.readyState === WebSocket.OPEN) ws.send(encodePing(now));
   };
 
-  private control(msg: ServerMsg, ws: WebSocket, connection: Connection): void {
+  private receive(msg: ServerMsg, ws: WebSocket, connection: Connection): void {
     switch (msg.type) {
       case 'welcome':
-        if (msg.version !== PROTOCOL_VERSION || connection.region && connection.region !== msg.region) {
-          return this.fail('This arena and client do not match. Refresh to try again.');
-        }
+        if (msg.version !== PROTOCOL_VERSION) return this.fail('There is a new version. Refresh to play.');
         void this.admit(ws, connection, msg.region);
         break;
-      case 'waiting':
-        this.retryUntil = 0;
-        this.listener.status(`Room full · Waiting for a seat (position ${msg.position})`, true);
-        break;
       case 'joined':
-        this.ready = this.seated = true;
+        this.ready = true;
+        this.code = msg.room.code;
         this.retryUntil = 0;
         if (!msg.resumed) this.lastEvent = 0;
-        this.listener.joined(msg.slot, msg.resumed);
+        this.listener.joined(msg.slot, msg.resumed, msg.room);
         break;
       case 'roster': this.listener.roster(msg.players); break;
+      case 'chat': this.listener.chat(msg); break;
+      case 'reward': this.listener.reward(msg.reward); break;
+      case 'notice': this.listener.notice(msg.message); break;
       case 'error': this.fail(msg.message); break;
     }
   }
@@ -131,21 +156,17 @@ export class NetClient {
   private async admit(ws: WebSocket, connection: Connection, region: string): Promise<void> {
     const abort = this.ticket = new AbortController();
     try {
-      const res = await fetch(`${apiBase()}/arena/ticket`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: connection.token, region }), signal: abort.signal,
-      });
-      if (ws !== this.socket) return;
-      if (res.status === 401) return this.fail('Session expired. Sign in again.');
-      if (!res.ok) throw new Error('Ticket unavailable');
-      const { ticket } = await res.json();
+      const ticket = await requestTicket(connection.token, region, abort.signal);
       if (ws !== this.socket || ws.readyState !== WebSocket.OPEN) return;
-      ws.send(JSON.stringify({
-        type: 'join', version: PROTOCOL_VERSION, ticket, resume: this.seated, lastEvent: this.lastEvent,
-        primary: connection.primary, secondary: connection.secondary,
-      }));
-    } catch {
-      if (ws === this.socket && !abort.signal.aborted) this.reconnect();
+      const msg: ClientMsg = {
+        type: 'join', version: PROTOCOL_VERSION, ticket, target: this.code ? { code: this.code } : connection.target,
+        resume: !!this.code, lastEvent: this.lastEvent, primary: connection.primary, secondary: connection.secondary,
+      };
+      ws.send(JSON.stringify(msg));
+    } catch (err) {
+      if (ws !== this.socket || abort.signal.aborted) return;
+      if (err instanceof Expired) this.fail(err.message);
+      else this.reconnect();
     }
   }
 
@@ -158,9 +179,9 @@ export class NetClient {
   private reconnect(): void {
     this.close(false);
     const now = performance.now();
-    this.retryUntil ||= now + (this.seated ? RECONNECT_MS : 4500);
-    if (now >= this.retryUntil) return this.fail('Room unavailable. Check your connection and try again.');
-    this.listener.status(this.seated ? 'Reconnecting to your seat…' : 'Connecting to the room…', false);
+    this.retryUntil ||= now + (this.code ? RECONNECT_MS : 4500);
+    if (now >= this.retryUntil) return this.fail('Could not reach the server. Check your connection and try again.');
+    this.listener.status(this.code ? 'Connection lost. Getting you back in…' : 'Connecting…');
     this.retry = window.setTimeout(() => this.open(), 350);
   }
 
@@ -187,7 +208,7 @@ export class NetClient {
     this.close(true);
     this.frames.reset();
     this.connection = undefined;
-    this.seated = false;
+    this.code = '';
     this.retryUntil = this.lastEvent = 0;
   }
 }

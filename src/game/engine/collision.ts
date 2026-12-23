@@ -199,6 +199,7 @@ export function raycastWorld(
   let hitIndex = -1;
   for (let i = 0; i < brushes.length; i++) {
     const b = brushes[i]!;
+    if (b.clip) continue;
     const t = rayAABB(ox, oy, oz, dx, dy, dz, b, best);
     if (t >= 0 && t < best) {
       best = t;
@@ -359,20 +360,20 @@ export function separateCircles(
   return true;
 }
 
-export function arenaLimit(radius: number): number {
-  return MAP_HALF - MAP_WALL - radius - SKIN;
+export function arenaLimit(radius: number, half = MAP_HALF): number {
+  return half - MAP_WALL - radius - SKIN;
 }
 
-export function clampToArena(pos: Vec3, radius: number): void {
-  const limit = arenaLimit(radius);
+export function clampToArena(pos: Vec3, radius: number, half = MAP_HALF): void {
+  const limit = arenaLimit(radius, half);
   if (pos.x < -limit) pos.x = -limit;
   else if (pos.x > limit) pos.x = limit;
   if (pos.z < -limit) pos.z = -limit;
   else if (pos.z > limit) pos.z = limit;
 }
 
-export function offPlayableMap(pos: Vec3): boolean {
-  return pos.y < -8 || Math.abs(pos.x) > MAP_HALF - 2 || Math.abs(pos.z) > MAP_HALF - 2;
+export function offPlayableMap(pos: Vec3, half = MAP_HALF): boolean {
+  return pos.y < -8 || Math.abs(pos.x) > half - 2 || Math.abs(pos.z) > half - 2;
 }
 
 export function depenetrate(

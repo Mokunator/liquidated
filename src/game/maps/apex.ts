@@ -162,14 +162,14 @@ export function apex(a: Art, arena: Arena): void {
         break;
       case 'roof':
         a.steel.box(NAVY, x, y, z, w, h, d, 3)
-          .box(ICE, x, y + 6, z, w + 4, 10, d + 5, 2);
+          .box(ICE, x, y + 4.4, z, w + 4, 10, d + 5, 2);
         for (const s of SIDES) {
           a.lamps.box(CYAN, x + s * 51, b.miny - 0.1, z, 7, 2, d - 12);
           a.steel.box(GOLD, x + s * (w / 2 - 5), y + 1, z, 17, 8, d + 2);
           a.sign(x > 0 ? 'WEST  /  A' : 'EAST  /  B', x, y, z + s * (d / 2 + 3), 118,
             '#effaff', '#233647', s > 0 ? 0 : Math.PI);
         }
-        for (let i = -5; i <= 5; i++) a.steel.box(GLASS, x, b.maxy + 2.4, z + i * 37, w - 53, 2, 34);
+        for (let i = -5; i <= 5; i++) a.steel.box(GLASS, x, b.maxy - 0.9, z + i * 37, w - 53, 2, 34);
         break;
       case 'barrier': cover(a, b); break;
       case 'server': server(a, b); break;

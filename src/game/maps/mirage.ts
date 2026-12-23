@@ -223,7 +223,15 @@ export function mirage(a: Art, arena: Arena): void {
       case 'ceiling':
         a.plaster.box(0xc08859, x, y, z, w, h, d);
         for (let i = 0; i < 21; i++) a.trim.box(WOOD, x, b.miny - 3, b.minz + 14 + i * 25, w + 29, 8, 9);
-        a.trim.box(IVORY, x, b.maxy, z, w + 15, 7, d + 18);
+        // The pad lands people up here, so the terrace is laid flush with the roof.
+        a.trim.box(IVORY, x, b.maxy - 3.4, z, w + 15, 7, d + 18);
+        for (let i = 0; i < 14; i++) for (let j = 0; j < 5; j++) {
+          a.trim.box((i + j) % 2 ? 0xe3b98a : 0xd29a68, x + (j - 2) * 37, b.maxy, z + (i - 6.5) * 37, 35.4, 0.3, 35.4);
+        }
+        for (const s of SIDES) {
+          a.trim.box(BLUE, x, b.maxy + 0.16, z + s * (d / 2 - 4), w - 8, 0.3, 4).box(BLUE, x + s * (w / 2 - 4), b.maxy + 0.16, z, 4, 0.3, d - 4);
+          a.trim.box(0xa8362c, x + 8, b.maxy + 0.3, z + s * 168, 84, 0.5, 128).box(0xf0c27a, x + 8, b.maxy + 0.5, z + s * 168, 64, 0.4, 108).box(0x2f6f7a, x + 8, b.maxy + 0.66, z + s * 168, 38, 0.4, 82);
+        }
         break;
       case 'crate': crate(a, b); break;
       case 'container': container(a, b); break;
