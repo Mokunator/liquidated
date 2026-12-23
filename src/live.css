@@ -1,0 +1,69 @@
+body.stream { cursor: none; background: #05070c; }
+body.stream #boot { z-index: 8; }
+#stream-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #f7fafc;
+  font-family: var(--type);
+  text-shadow: 0 1px 4px #000a;
+}
+#stream-top, #stream-bottom {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+#stream-top { top: 22px; }
+#stream-bottom { bottom: 22px; }
+#stream-brand, #stream-score, #stream-mode, #stream-site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#stream-brand img { width: 34px; height: 34px; object-fit: contain; }
+#stream-brand span, #stream-mode, #stream-site, #stream-score span {
+  font: 800 28px/1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#stream-mode {
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: #090d14d9;
+  color: var(--pale);
+}
+#stream-mode.live { color: #7dffb0; }
+#stream-mode.bots { color: var(--gold); }
+#stream-score {
+  min-width: 220px;
+  justify-content: center;
+  padding: 8px 16px;
+  background: #090d14d9;
+  border-radius: 4px;
+}
+#stream-score b { font: 800 34px/1 var(--display); }
+#stream-gold { color: var(--mint); }
+#stream-red { color: #ff6c63; }
+#stream-follow { display: block; font: 800 26px/1 var(--display); text-transform: uppercase; }
+#stream-map { color: var(--soft); font-size: 14px; }
+#stream-site { color: var(--pale); }
+#stream-feed {
+  position: absolute;
+  top: 78px;
+  right: 28px;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  max-width: 360px;
+}
+#stream-feed p {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: #070e1ab8;
+  font: 650 14px/1.2 var(--type);
+}

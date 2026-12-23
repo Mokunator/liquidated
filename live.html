@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090a0f" />
+    <meta name="robots" content="noindex" />
+    <meta name="description" content="LIQUIDATED live match camera." />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/live.css" />
+    <title>LIQUIDATED Live</title>
+  </head>
+  <body class="stream">
+    <canvas id="game" aria-label="Live match camera"></canvas>
+    <div id="stream-ui">
+      <div id="stream-top">
+        <div id="stream-brand">
+          <img src="/mark.webp" alt="" />
+          <span>LIQUIDATED</span>
+        </div>
+        <div id="stream-mode">Connecting…</div>
+        <div id="stream-score">
+          <b id="stream-gold">0</b>
+          <span id="stream-clock">0:00</span>
+          <b id="stream-red">0</b>
+        </div>
+      </div>
+      <div id="stream-bottom">
+        <div>
+          <strong id="stream-follow">Waiting for a match</strong>
+          <span id="stream-map"></span>
+        </div>
+        <div id="stream-site">playliqd.fun</div>
+      </div>
+      <div id="stream-feed"></div>
+    </div>
+    <div id="boot" role="status"><img src="/mark.webp" alt="">Loading LIQUIDATED…</div>
+    <noscript>Enable JavaScript to watch LIQUIDATED.</noscript>
+    <script type="module" src="/src/live.ts"></script>
+  </body>
+</html>

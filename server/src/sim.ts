@@ -28,6 +28,8 @@ export interface SimRules {
   seats?: number;
   seconds?: number;
   bots?: boolean;
+  /** A camera-only room. Bots keep playing even when nobody is seated. */
+  stream?: boolean;
 }
 
 /** One person's match. Everything a bot was on the other end of is kept apart. */
@@ -218,6 +220,9 @@ export class ArenaSim implements BotView {
   get fighting(): boolean { return this.phase === 'live' || this.phase === 'warmup' && this.rated && this.count(true) > 0; }
   get humans(): number { return this.count(false); }
   get botCount(): number { return this.count(true); }
+  get stream(): boolean { return !!this.rules.stream; }
+  /** Start a stream room with nobody seated. */
+  prime(): void { this.settle(); }
 
   hostile(a: Body, b: Body): boolean { return this.combat.hostile(a, b); }
   ready(power: number): boolean { return this.tickNo >= (this.powers[power]?.readyAt ?? Infinity); }
@@ -300,8 +305,10 @@ export class ArenaSim implements BotView {
     this.revision++;
     if (!this.humans) {
       if (this.phase === 'live') this.report(null);
-      this.clear();
-      return;
+      if (!this.rules.stream) {
+        this.clear();
+        return;
+      }
     }
     if (this.rated && this.phase === 'live') this.finish(this.bodies.find(other => other && !other.bot) ?? null);
     this.settle();
@@ -339,7 +346,8 @@ export class ArenaSim implements BotView {
       return;
     }
     const online = this.count(false, undefined, true);
-    if (this.rated ? online < 2 : !online || !this.contested(true)) {
+    const ready = this.rules.stream ? this.contested(true) : !!online && this.contested(true);
+    if (this.rated ? online < 2 : !ready) {
       this.phase = 'warmup';
       this.remaining = 0;
       return;
@@ -356,7 +364,7 @@ export class ArenaSim implements BotView {
     const people = this.humans;
     let want = 0;
     if (this.rated) want = people === 1 && this.phase !== 'live' ? 2 : 0;
-    else if (this.rules.bots && people) want = Math.min(this.seats, this.seats === 2 ? 2 : this.map.crowd);
+    else if (this.rules.bots && (people || this.rules.stream)) want = Math.min(this.seats, this.seats === 2 ? 2 : this.map.crowd);
     if (this.mode.teams) for (const team of ['emerald', 'crimson'] as const) {
       this.staff(Math.max(0, Math.ceil(want / 2) - this.count(false, team)), team);
     } else this.staff(Math.max(0, want - people));

@@ -24,6 +24,13 @@ export interface Guest {
   event(bytes: Uint8Array): void;
 }
 
+/** A camera. It hears the match and never takes a seat. */
+export interface Watcher {
+  send(msg: ServerMsg): void;
+  frame(world: Uint8Array, self: SelfSnap | null, seconds: number): void;
+  event(bytes: Uint8Array): void;
+}
+
 // No I, L, O, 0 or 1: codes get read out loud.
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 5;
@@ -39,6 +46,7 @@ export class Room {
   readonly sim: ArenaSim;
   emptySince = 0;
   private readonly guests: (Guest | null)[] = Array(SEATS).fill(null);
+  private readonly watchers = new Set<Watcher>();
   private readonly world = new DataView(new ArrayBuffer(MAX_SNAPSHOT_BYTES));
   private readonly bytes = new Uint8Array(this.world.buffer);
   private readonly kills = Array.from({ length: 32 }, () => ({ id: 0, at: 0, bytes: new Uint8Array(EVENT_BYTES) }));
@@ -90,6 +98,17 @@ export class Room {
     return this.guests.find(g => g?.player.wallet === wallet) ?? null;
   }
 
+  get watched(): number { return this.watchers.size; }
+
+  watch(watcher: Watcher): void {
+    this.watchers.add(watcher);
+    this.emptySince = 0;
+    watcher.send({ type: 'joined', slot: -1, resumed: false, room: this.info() });
+    watcher.send({ type: 'roster', players: this.sim.roster() });
+  }
+
+  unwatch(watcher: Watcher): void { this.watchers.delete(watcher); }
+
   private readonly event = (e: CombatEvent): void => {
     const bytes = encodeEvent(e);
     if (e.killed) {
@@ -99,6 +118,7 @@ export class Room {
       kill.bytes.set(bytes);
     }
     for (const guest of this.guests) guest?.event(bytes);
+    for (const watcher of this.watchers) watcher.event(bytes);
   };
 
   private publishRoster(): void {
@@ -108,6 +128,7 @@ export class Room {
 
   tell(msg: ServerMsg, only?: (slot: number) => boolean): void {
     for (let i = 0; i < SEATS; i++) if (!only || only(i)) this.guests[i]?.send(msg);
+    if (!only) for (const watcher of this.watchers) watcher.send(msg);
   }
 
   reward(rewards: ReadonlyMap<string, MatchReward>): void {
@@ -121,7 +142,12 @@ export class Room {
     this.sim.tick(now);
     if (this.revision !== this.sim.revision) this.publishRoster();
     if (!broadcast) return;
-    const snap = this.sim.snapshot(), shared = this.bytes.subarray(0, encodeWorld(snap, this.world));
+    const snap = this.sim.snapshot();
+    if (this.watchers.size) {
+      const seen = this.bytes.subarray(0, encodeWorld(snap, this.world, false));
+      for (const watcher of this.watchers) watcher.frame(seen, null, snap.t / 1000);
+    }
+    const shared = this.bytes.subarray(0, encodeWorld(snap, this.world));
     for (let i = 0; i < SEATS; i++) this.guests[i]?.frame(shared, this.sim.self(i), snap.t / 1000);
   }
 }
@@ -135,6 +161,7 @@ export class Rooms {
   private readonly rooms = new Map<string, Room>();
   private readonly report: Report;
   private readonly limit: number;
+  private stream: Room | null = null;
 
   constructor(report: Report, limit = 60) {
     this.report = report;
@@ -158,6 +185,7 @@ export class Rooms {
     if ('code' in target) {
       const room = this.find(target.code);
       if (!room) throw new RoomError('That match has ended. Hit Play for another one.');
+      if (room.sim.stream) throw new RoomError('That match has ended. Hit Play for another one.');
       if (room.sim.rated && room.sim.slotOf(guest.player.wallet) < 0) throw new RoomError('Ranked matches can’t be joined by code.');
       if (room.sim.slotOf(guest.player.wallet) < 0 && !room.sim.hasRoom()) throw new RoomError('That match is full. Try again in a moment.');
       return room;
@@ -215,12 +243,34 @@ export class Rooms {
     return room;
   }
 
+  /** Prefer a public match with people in it. Otherwise keep a bot room for the cameras. */
+  pickWatch(): Room {
+    let best: Room | undefined;
+    for (const room of this.rooms.values()) {
+      const { sim } = room;
+      if (sim.stream || sim.rated || !room.open || !sim.humans) continue;
+      if (!best || sim.humans > best.sim.humans || sim.humans === best.sim.humans && sim.phase === 'live' && best.sim.phase !== 'live') best = room;
+    }
+    return best ?? this.ensureStream();
+  }
+
+  private ensureStream(): Room {
+    if (this.stream && this.rooms.get(this.stream.code) === this.stream) return this.stream;
+    const sim = new ArenaSim({ mode: 'tdm', bots: true, stream: true });
+    sim.prime();
+    this.stream = this.open('Stream', false, null, sim);
+    return this.stream;
+  }
+
   tick(now: number, broadcast: boolean): void {
     for (const room of this.rooms.values()) {
-      if (room.sim.humans) { room.tick(now, broadcast); continue; }
+      if (room.sim.humans || room.watched) { room.tick(now, broadcast); continue; }
       // A host may be reloading, or an invited friend still on the way.
       room.emptySince ||= now;
-      if (now - room.emptySince >= (room.host ? HOSTED_LINGER_MS : 0)) this.rooms.delete(room.code);
+      if (now - room.emptySince >= (room.host ? HOSTED_LINGER_MS : 0)) {
+        if (this.stream === room) this.stream = null;
+        this.rooms.delete(room.code);
+      }
     }
   }
 
@@ -228,5 +278,6 @@ export class Rooms {
   close(): void {
     for (const room of this.rooms.values()) room.sim.close();
     this.rooms.clear();
+    this.stream = null;
   }
 }

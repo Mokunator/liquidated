@@ -283,6 +283,7 @@ export interface MatchReward {
 export type ClientMsg =
   | { type: 'join'; version: number; ticket: string; target: JoinTarget; primary: WeaponId; secondary: WeaponId; resume?: boolean; lastEvent?: number }
   | { type: 'lobby'; version: number; ticket?: string }
+  | { type: 'watch'; version: number }
   | { type: 'loadout'; primary: WeaponId; secondary: WeaponId }
   | { type: 'chat'; channel: ChatChannel; text: string }
   | { type: 'leave' };

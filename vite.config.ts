@@ -7,12 +7,14 @@ function playRoute(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url === '/play' || req.url?.startsWith('/play?')) req.url = '/play.html';
+        if (req.url === '/live' || req.url?.startsWith('/live?')) req.url = '/live.html';
         next();
       });
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url === '/play' || req.url?.startsWith('/play?')) req.url = '/play.html';
+        if (req.url === '/live' || req.url?.startsWith('/live?')) req.url = '/live.html';
         next();
       });
     },
@@ -33,6 +35,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         play: resolve(import.meta.dirname, 'play.html'),
+        live: resolve(import.meta.dirname, 'live.html'),
       },
       // Keep the stable engine downloads cacheable across game/UI releases.
       output: {

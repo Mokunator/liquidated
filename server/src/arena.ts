@@ -10,7 +10,7 @@ import {
 import { FREE_PRIMARIES } from '../../src/game/modes.ts';
 import { SECONDARY_IDS, type WeaponId } from '../../src/game/types.ts';
 import { ChatGuard } from './chat.ts';
-import { RoomError, Rooms, type Guest, type Player, type Room } from './rooms.ts';
+import { RoomError, Rooms, type Guest, type Player, type Room, type Watcher } from './rooms.ts';
 import type { RoundReport } from './sim.ts';
 
 export interface ArenaOptions {
@@ -47,12 +47,13 @@ class Packet {
   readonly release = (): void => { this.pending = false; };
 }
 
-class Peer implements Guest {
+class Peer implements Guest, Watcher {
   readonly ws: WebSocket;
   readonly ip: string;
   player!: Player;
   known = false;
   lobby = false;
+  spectator = false;
   room: Room | null = null;
   slot = -1;
   lastEvent = 0;
@@ -85,7 +86,15 @@ class Peer implements Guest {
   }
 
   frame(world: Uint8Array, self: SelfSnap | null, seconds: number): void {
-    if (!self || !this.live || this.ws.bufferedAmount >= MAX_PENDING) return;
+    if (!this.live || this.ws.bufferedAmount >= MAX_PENDING) return;
+    if (!self) {
+      const packet = this.packets.find(p => !p.pending);
+      if (!packet) return;
+      packet.bytes.set(world);
+      packet.pending = true;
+      this.ws.send(packet.bytes.subarray(0, world.length), packet.release);
+      return;
+    }
     const packet = this.packets.find(p => !p.pending);
     if (!packet) return; // only superseded state can be skipped
     packet.bytes.set(world);
@@ -121,8 +130,17 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
     peer.room = null;
     peer.slot = -1;
     if (!room) return;
+    if (peer.spectator) { room.unwatch(peer); return; }
     if (seated.get(peer.player.wallet) === peer) seated.delete(peer.player.wallet);
     room.part(slot, deliberate, performance.now());
+  }
+
+  function aim(peer: Peer): void {
+    const next = rooms.pickWatch();
+    if (peer.room === next) return;
+    if (peer.room) peer.room.unwatch(peer);
+    peer.room = next;
+    next.watch(peer);
   }
 
   function forget(peer: Peer, deliberate: boolean): void {
@@ -158,6 +176,15 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
         forget(peer, true);
         peer.ws.close(1000);
         return;
+      case 'watch':
+        if (peer.room || peer.spectator || msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
+        peer.known = true;
+        peer.spectator = true;
+        peer.lobby = false;
+        aim(peer);
+        peer.pingAt = now;
+        peer.ws.ping();
+        return;
       case 'lobby':
         if (msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
         if (msg.ticket) identify(peer, msg.ticket);
@@ -167,7 +194,7 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
         return;
       case 'join': {
         // No client position, damage or result is ever accepted, only a request to play.
-        if (peer.room || msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
+        if (peer.room || peer.spectator || msg.version !== PROTOCOL_VERSION) return peer.refuse('There is a new version. Refresh to play.');
         if (!identify(peer, msg.ticket)) return peer.refuse('Session expired. Sign in again.');
         const { wallet } = peer.player, target = msg.target ?? { quick: 'any' };
         const ranked = 'quick' in target && target.quick === 'ranked';
@@ -197,10 +224,10 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
         return;
       }
       case 'loadout':
-        peer.room?.sim.setLoadout(peer.slot, primary(msg.primary), secondary(msg.secondary));
+        if (!peer.spectator) peer.room?.sim.setLoadout(peer.slot, primary(msg.primary), secondary(msg.secondary));
         return;
       case 'chat': {
-        if (!peer.known || !['lobby', 'match', 'team'].includes(msg.channel)) return;
+        if (!peer.known || peer.spectator || !['lobby', 'match', 'team'].includes(msg.channel)) return;
         if (msg.channel === 'lobby' ? !peer.lobby : !peer.room) return;
         const verdict = guard.check(peer.player.wallet, peer.ip, String(msg.text ?? ''), now);
         if (!verdict) return;
@@ -235,7 +262,7 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
       if (!peer.allow(isInput, now)) return peer.refuse('Message rate exceeded.');
       try {
         if (!binary) control(peer, JSON.parse(raw.toString('utf8')) as ClientMsg, now);
-        else if (isInput) peer.room?.sim.setInput(peer.slot, decodeInput(raw, input));
+        else if (isInput) { if (!peer.spectator) peer.room?.sim.setInput(peer.slot, decodeInput(raw, input)); }
         else if (raw[0] === BIN_PING) ws.send(encodePong(decodePingTime(raw), now));
         else peer.refuse('Invalid arena command.');
       } catch {
@@ -267,6 +294,10 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
   }, 4);
 
   let feed = '';
+  const cameras = setInterval(() => {
+    for (const peer of peers) if (peer.spectator) aim(peer);
+  }, 1500);
+
   const lobby = setInterval(() => {
     const msg: ServerMsg = { type: 'lobby', online: peers.size, rooms: rooms.list() };
     // Clocks alone aren't news. Clients count those down themselves.
@@ -287,7 +318,7 @@ export function attachArena(server: Server, options: ArenaOptions): Arena {
 
   return {
     stop() {
-      for (const t of [timer, lobby, heartbeat]) clearInterval(t);
+      for (const t of [timer, cameras, lobby, heartbeat]) clearInterval(t);
       rooms.close();
       for (const peer of [...peers]) peer.ws.close(1012);
       wss.close();

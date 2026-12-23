@@ -226,11 +226,12 @@ process.once('SIGINT', shutdown);
 function serveStatic(pathname: string, res: ServerResponse): boolean {
   if (!existsSync(DIST)) return false;
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '').replace(/^\/+/, '');
-  const route = pathname === '/play' || pathname === '/play/' ? 'play.html' : safe || 'index.html';
+  const route = pathname === '/play' || pathname === '/play/' ? 'play.html'
+    : pathname === '/live' || pathname === '/live/' ? 'live.html' : safe || 'index.html';
   let file = join(DIST, route);
   if (!file.startsWith(DIST)) return false;
   if (!existsSync(file) || statSync(file).isDirectory()) {
-    file = join(DIST, pathname.startsWith('/play') ? 'play.html' : 'index.html');
+    file = join(DIST, pathname.startsWith('/play') ? 'play.html' : pathname.startsWith('/live') ? 'live.html' : 'index.html');
   }
   if (!existsSync(file)) return false;
   // Built assets are named after their contents, so they never change.

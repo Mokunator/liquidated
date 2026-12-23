@@ -70,6 +70,7 @@ img, svg { pointer-events: none; }
 .icon { width: 1.25rem; height: 1.25rem; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .hidden, .touch .desktop-only, body:not(.touch) .touch-only,
 body.landing #menu, body:not(.landing) #landing, body.lobby #hud { display: none !important; }
+body.stream #ui, body.stream #menu, body.stream #landing, body.stream #hud { display: none !important; }
 
 #game, #ui {
   position: fixed;
