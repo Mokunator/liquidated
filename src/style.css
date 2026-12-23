@@ -55,6 +55,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; min-height: 100%; min-height: 100dvh; min-height: -webkit-fill-available; }
 body, h1, h2, p, dl, dd, form { margin: 0; }
 body { overflow: hidden; }
 body:not(.cursor-free) { cursor: none; }
@@ -78,6 +79,14 @@ body.landing #menu, body:not(.landing) #landing, body.lobby #hud { display: none
   height: var(--app-h, 100dvh);
   transform-origin: 0 0;
   transform: var(--app-transform, none);
+}
+/* The menu must cover the glass even if iOS handed back a short pixel size. */
+body.touch.lobby #game, body.touch.lobby #ui {
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
 }
 #game { display: block; touch-action: none; }
 .touch.lobby #game { touch-action: pinch-zoom; }

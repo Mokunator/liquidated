@@ -17,6 +17,22 @@ export function viewportSize(): Readonly<ViewportSize> {
   return view;
 }
 
+/** Safari and home-screen iOS sometimes report a viewport smaller than the glass. */
+function touchFillSize(): { w: number; h: number } {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  let w = Math.max(window.innerWidth, root.clientWidth, vv?.width ?? 0);
+  let h = Math.max(window.innerHeight, root.clientHeight, vv?.height ?? 0);
+  const canvas = document.getElementById('game');
+  // Lobby CSS stretches the canvas to the viewport. That laid-out box is the
+  // size the menu actually occupies, even when the first measurement was short.
+  if (document.body.classList.contains('lobby') && canvas?.clientWidth && canvas.clientHeight) {
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+  }
+  return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
+}
+
 export function applyViewportCss(): ViewportSize {
   const vv = window.visualViewport;
   // Pinching divides visualViewport dimensions by the page scale. Browser bars
@@ -28,8 +44,9 @@ export function applyViewportCss(): ViewportSize {
   // actually occupies. Use the layout viewport unless a pinch or keyboard
   // has changed the visible area.
   if (document.body.classList.contains('touch') && zoom === 1 && !typing) {
-    view.w = Math.max(1, Math.round(window.innerWidth));
-    view.h = Math.max(1, Math.round(window.innerHeight));
+    const fill = touchFillSize();
+    view.w = fill.w;
+    view.h = fill.h;
     view.x = 0;
     view.y = 0;
   } else {
@@ -53,18 +70,30 @@ export function applyViewportCss(): ViewportSize {
 /** Browser chrome, orientation and page scale can all change in a single frame. */
 export function watchViewport(resize: () => void, signal: AbortSignal): void {
   let frame = 0;
+  const timers: number[] = [];
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; resize(); });
   };
-  window.addEventListener('resize', schedule, { signal });
-  window.addEventListener('orientationchange', schedule, { signal });
-  window.addEventListener('pageshow', schedule, { signal });
-  document.addEventListener('fullscreenchange', schedule, { signal });
+  // iOS often reports the old size on the first resize, then never sends another.
+  const settle = () => {
+    schedule();
+    timers.splice(0).forEach(id => clearTimeout(id));
+    for (const ms of [60, 180, 400, 900]) timers.push(window.setTimeout(schedule, ms));
+  };
+  window.addEventListener('resize', settle, { signal });
+  window.addEventListener('orientationchange', settle, { signal });
+  window.addEventListener('pageshow', settle, { signal });
+  document.addEventListener('visibilitychange', settle, { signal });
+  document.addEventListener('fullscreenchange', settle, { signal });
   document.addEventListener('focusin', schedule, { signal });
-  document.addEventListener('focusout', schedule, { signal });
-  window.visualViewport?.addEventListener('resize', schedule, { signal });
+  document.addEventListener('focusout', settle, { signal });
+  window.visualViewport?.addEventListener('resize', settle, { signal });
   window.visualViewport?.addEventListener('scroll', schedule, { signal });
-  signal.addEventListener('abort', () => cancelAnimationFrame(frame), { once: true });
+  settle();
+  signal.addEventListener('abort', () => {
+    cancelAnimationFrame(frame);
+    timers.forEach(id => clearTimeout(id));
+  }, { once: true });
 }
 
 export function isPortrait(): boolean {

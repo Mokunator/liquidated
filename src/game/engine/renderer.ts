@@ -298,8 +298,8 @@ export class Renderer {
     const ratio = mobilePixelRatio() * this.resolution;
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     // Scrolling the visual viewport only moves the canvas. Don't reallocate it.
-    const { x, y } = this.renderer.getSize(this.surface);
-    if (x === w && y === h) return;
+    const size = this.renderer.getSize(this.surface);
+    if (size.x === w && size.y === h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
